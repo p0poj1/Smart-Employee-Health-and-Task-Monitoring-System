@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SehtmsBleBridge")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+281c661801e8a496143935286b3d5d59a42900d4")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9909076168c7ebed5bcde2bfa01dadd3947b3d36")]
 [assembly: System.Reflection.AssemblyProductAttribute("SehtmsBleBridge")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SehtmsBleBridge")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

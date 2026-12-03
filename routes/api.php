@@ -9,9 +9,11 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::get('/biometrics/latest', function () {
+Route::get('/biometrics/latest', function (Request $request) {
+    $userId = (int) $request->query('user_id', 4);
+
     $latest = DB::table('biometric_logs')
-        ->where('user_id', 4)
+        ->where('user_id', $userId)
         ->orderByDesc('biometric_id')
         ->first();
 
