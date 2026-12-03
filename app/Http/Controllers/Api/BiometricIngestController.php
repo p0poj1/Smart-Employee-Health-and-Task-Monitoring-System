@@ -12,7 +12,6 @@ class BiometricIngestController extends Controller
 {
     public function store(Request $request)
     {
-        Log::info('HC Webhook Payload:', $request->all());
         // 1. Handle HC Webhook (Health Connect JSON payload)
         if ($request->has('heart_rate') || $request->has('oxygen_saturation')) {
             $hrRecords   = is_array($request->input('heart_rate')) ? $request->input('heart_rate') : [];
