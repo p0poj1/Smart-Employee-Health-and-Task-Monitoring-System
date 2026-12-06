@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\EmployeeDashboardController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,10 +22,9 @@ Route::get('/dashboard', function () {
 // Protected Role Routes
 Route::middleware(['auth'])->group(function () {
     // Employee Routes
-    Route::get('/employee/dashboard', [EmployeeDashboardController::class, 'index'])->name('employee.dashboard');
-    Route::post('/employee/tasks', [EmployeeDashboardController::class, 'storeTask'])->name('employee.tasks.store');
-    Route::post('/employee/wellbeing', [EmployeeDashboardController::class, 'storeWellbeing'])->name('employee.wellbeing.store');
-    Route::post('/employee/blockers', [EmployeeDashboardController::class, 'storeBlocker'])->name('employee.blockers.store');
+    Route::get('/employee/dashboard', function () {
+        return view('employee.dashboard');
+    })->name('employee.dashboard');
 
     // Manager Routes
     Route::get('/manager/dashboard', function () {
