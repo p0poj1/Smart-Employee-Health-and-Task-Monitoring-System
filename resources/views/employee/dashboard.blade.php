@@ -111,7 +111,103 @@
 
             </div>
 
-            <!-- 2. Main Interactive Row (2 Columns: Generous Gaps) -->
+            <!-- 2. AI COMMAND CENTER (Interactive Briefing + Chat) -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                <!-- LEFT: AI Daily Briefing Timeline (2 cols) -->
+                <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 relative overflow-hidden">
+                    <div class="flex items-center justify-between mb-6 border-b border-slate-100 pb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="relative">
+                                <div class="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center text-xl">🤖</div>
+                                <span class="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full animate-pulse"></span>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-800 text-lg">SEHTMS AI Daily Briefing</h3>
+                                <p class="text-xs text-slate-500">Personalized plan based on your live vitals</p>
+                            </div>
+                        </div>
+                        <span class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1 rounded-full">3 Actions Today</span>
+                    </div>
+
+                    <div class="space-y-6 relative">
+                        <!-- Vertical Timeline Line -->
+                        <div class="absolute left-[19px] top-2 bottom-2 w-0.5 bg-slate-200"></div>
+
+                        <!-- Morning Item -->
+                        <div class="relative flex items-start gap-4">
+                            <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-lg z-10 border-4 border-white shadow-sm">💧</div>
+                            <div class="flex-1 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="font-bold text-slate-800 text-sm">Hydration & Focus Check</span>
+                                    <span class="text-xs text-slate-400 font-mono">09:00 AM – 11:00 AM</span>
+                                </div>
+                                <p id="ai-msg-morning" class="text-sm text-slate-600">Your Heart Rate is slightly elevated. <strong class="text-blue-600">Drink 500ml of water</strong> and take 3 deep breaths to lower physiological strain.</p>
+                            </div>
+                        </div>
+
+                        <!-- Afternoon Item -->
+                        <div class="relative flex items-start gap-4">
+                            <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-lg z-10 border-4 border-white shadow-sm">🚶</div>
+                            <div class="flex-1 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="font-bold text-slate-800 text-sm">Active Recovery Break</span>
+                                    <span class="text-xs text-slate-400 font-mono">01:00 PM – 01:20 PM</span>
+                                </div>
+                                <p id="ai-msg-afternoon" class="text-sm text-slate-600">To counter your <strong class="text-amber-600">Sleep Deficit</strong>, a 20-minute walk outside is recommended to boost afternoon alertness without caffeine.</p>
+                            </div>
+                        </div>
+
+                        <!-- Evening Item -->
+                        <div class="relative flex items-start gap-4">
+                            <div class="w-10 h-10 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center text-lg z-10 border-4 border-white shadow-sm">🌙</div>
+                            <div class="flex-1 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="font-bold text-slate-800 text-sm">Wind Down Protocol</span>
+                                    <span class="text-xs text-slate-400 font-mono">06:00 PM Onwards</span>
+                                </div>
+                                <p id="ai-msg-evening" class="text-sm text-slate-600">Strict log-off recommended. Your Burnout Risk is <strong class="text-red-500">High (Tier 3)</strong>. Avoid screens 1 hour before bed to recover SpO2 and HR baseline.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT: Interactive AI Chat Widget (1 col) -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col h-full">
+                    <div class="p-4 border-b border-slate-100 bg-slate-50 rounded-t-2xl">
+                        <h4 class="font-bold text-slate-800 flex items-center gap-2">
+                            <span class="text-lg">💬</span> Ask SEHTMS AI
+                        </h4>
+                    </div>
+                    
+                    <div class="p-4 flex-1 space-y-4 min-h-[200px] max-h-[300px] overflow-y-auto bg-slate-50/50" id="chat-container">
+                        <div class="flex gap-2">
+                            <div class="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center text-sm shrink-0">🤖</div>
+                            <div class="bg-white p-3 rounded-2xl rounded-tl-none shadow-sm border border-slate-100 text-sm text-slate-700">
+                                Hi {{ Auth::user()->name }}! Your stress index is low (20/100), which is great. However, your sleep is very low. How can I help you today?
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-3 border-t border-slate-100 bg-white rounded-b-2xl">
+                        <p class="text-[10px] text-slate-400 uppercase font-bold mb-2 tracking-wider">Suggested Questions:</p>
+                        <div class="grid grid-cols-1 gap-2">
+                            <button onclick="askAI('sleep')" class="text-left text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold py-2 px-3 rounded-lg transition border border-indigo-100">
+                                💡 How can I improve my sleep score?
+                            </button>
+                            <button onclick="askAI('burnout')" class="text-left text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold py-2 px-3 rounded-lg transition border border-rose-100">
+                                ⚠️ Why is my burnout risk high?
+                            </button>
+                            <button onclick="askAI('hr')" class="text-left text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold py-2 px-3 rounded-lg transition border border-emerald-100">
+                                ❤️ Is my heart rate normal?
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 3. Main Interactive Row (Task Logging + Wellbeing) -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 items-stretch">
 
                 <!-- Task Logging Form -->
@@ -235,7 +331,7 @@
 
             </div>
 
-            <!-- 3. Bottom Row: Blocker & Issue Ticket Form (Issue 2.4) -->
+            <!-- 4. Bottom Row: Blocker & Issue Ticket Form -->
             <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 space-y-8">
                 <div class="flex items-center gap-4 border-b border-slate-100 pb-6">
                     <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-xl shadow-sm">
@@ -276,8 +372,43 @@
         </div>
     </div>
 
-    <!-- Live Smartwatch Telemetry Auto-Sync Script (Polls every 3 seconds) -->
+    <!-- AI Chat Script + Live Biometric Sync -->
     <script>
+        // ========== AI CHAT WIDGET ==========
+        function askAI(topic) {
+            const container = document.getElementById('chat-container');
+            let userQ = "", aiA = "";
+
+            if(topic === 'sleep') {
+                userQ = "How can I improve my sleep score?";
+                aiA = "Based on your data, you have a sleep deficit. Try to avoid screens after 10 PM and keep your room cool (18–20°C). Your SpO2 is good, so focus on duration tonight!";
+            } else if(topic === 'burnout') {
+                userQ = "Why is my burnout risk high?";
+                aiA = "Your Burnout Risk is Tier 3 (High) primarily because of your Weekly Overtime combined with low Sleep Recovery. Your body isn't recovering from the workload.";
+            } else if(topic === 'hr') {
+                userQ = "Is my heart rate normal?";
+                aiA = "Your current HR is elevated. For a resting state, normal is 60–85 BPM. It might be due to stress or caffeine. Try the 4-7-8 breathing technique.";
+            }
+
+            container.innerHTML += `
+                <div class="flex gap-2 flex-row-reverse">
+                    <div class="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center text-sm shrink-0">👤</div>
+                    <div class="bg-indigo-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm text-sm">${userQ}</div>
+                </div>
+            `;
+
+            setTimeout(() => {
+                container.innerHTML += `
+                    <div class="flex gap-2">
+                        <div class="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center text-sm shrink-0">🤖</div>
+                        <div class="bg-white p-3 rounded-2xl rounded-tl-none shadow-sm border border-slate-100 text-sm text-slate-700">${aiA}</div>
+                    </div>
+                `;
+                container.scrollTop = container.scrollHeight;
+            }, 600);
+        }
+
+        // ========== LIVE SMARTWATCH TELEMETRY SYNC ==========
         async function syncLatestBiometrics() {
             try {
                 const res = await fetch('/api/biometrics/latest');
@@ -305,10 +436,13 @@
                     sleepNote.className = 'text-xs text-amber-600 font-semibold leading-relaxed';
                 }
 
-                // Dynamically update Burnout Risk Tier preview based on incoming watch metrics
+                // Dynamically update Burnout Risk Tier + AI Briefing messages
                 const badge = document.getElementById('live-risk-badge');
                 const desc = document.getElementById('live-risk-desc');
                 const bar = document.getElementById('live-risk-bar');
+                const msgMorning = document.getElementById('ai-msg-morning');
+                const msgAfternoon = document.getElementById('ai-msg-afternoon');
+                const msgEvening = document.getElementById('ai-msg-evening');
 
                 if (bpm > 100 || stress >= 70 || parseFloat(sleepHrs) < 5.0) {
                     badge.innerText = 'High Risk (Tier 3)';
@@ -316,18 +450,28 @@
                     desc.innerText = 'Elevated physiological strain detected from watch.';
                     bar.className = 'bg-rose-500 h-2 rounded-full transition-all duration-500';
                     bar.style.width = '85%';
+                    // Update AI briefing for high risk
+                    msgMorning.innerHTML = `Your Heart Rate is <strong class="text-rose-600">${bpm} BPM</strong> (critical). <strong class="text-blue-600">Stop work immediately</strong>, drink water, and do 5 minutes of box breathing.`;
+                    msgAfternoon.innerHTML = `Skip your next meeting. Your stress index is <strong class="text-amber-600">${stress}/100</strong>. A 30-minute outdoor walk is medically recommended.`;
+                    msgEvening.innerHTML = `STRICT log-off required. Your Burnout Risk is <strong class="text-red-500">Tier 3</strong>. No screens after 8 PM — your body needs full recovery tonight.`;
                 } else if (bpm > 85 || stress >= 40 || parseFloat(sleepHrs) < 7.0) {
                     badge.innerText = 'Moderate Risk (Tier 2)';
                     badge.className = 'inline-block px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200';
                     desc.innerText = 'Mild fatigue/stress detected—monitor recovery.';
                     bar.className = 'bg-amber-500 h-2 rounded-full transition-all duration-500';
                     bar.style.width = '55%';
+                    msgMorning.innerHTML = `Your Heart Rate is <strong class="text-amber-600">${bpm} BPM</strong> (slightly elevated). <strong class="text-blue-600">Drink 500ml of water</strong> and take 3 deep breaths.`;
+                    msgAfternoon.innerHTML = `To counter your <strong class="text-amber-600">Sleep Deficit (${sleepHrs} hrs)</strong>, a 20-minute walk outside is recommended to boost afternoon alertness.`;
+                    msgEvening.innerHTML = `Wind down by 7 PM. Your Burnout Risk is <strong class="text-amber-600">Moderate (Tier 2)</strong>. Avoid caffeine after 3 PM to improve tonight's sleep.`;
                 } else {
                     badge.innerText = 'Low Risk (Tier 1)';
                     badge.className = 'inline-block px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
                     desc.innerText = 'Workload & physiological balance optimal.';
                     bar.className = 'bg-emerald-500 h-2 rounded-full transition-all duration-500';
                     bar.style.width = '25%';
+                    msgMorning.innerHTML = `Your Heart Rate is a healthy <strong class="text-emerald-600">${bpm} BPM</strong>. <strong class="text-blue-600">Keep hydrating</strong> — you're in great shape today!`;
+                    msgAfternoon.innerHTML = `Your stress index is low (<strong class="text-emerald-600">${stress}/100</strong>). Use this energy for your most challenging task of the day.`;
+                    msgEvening.innerHTML = `Maintain your current routine. Your Burnout Risk is <strong class="text-emerald-600">Low (Tier 1)</strong>. Keep up the excellent work-life balance!`;
                 }
             } catch (err) {
                 console.error('Live sync error:', err);
