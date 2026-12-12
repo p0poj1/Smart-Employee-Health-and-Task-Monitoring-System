@@ -41,7 +41,9 @@
         $selectedUser = $selectedUserId ? $allUsers->firstWhere('id', (int) $selectedUserId) : null;
         $scopeLabel = $selectedUser ? $selectedUser->name : 'All Employees (Organization-Wide)';
 
-        // 3. Organization-wide Risk Evaluation & Device Status (Employees Only)
+        // 3. Organization-wide Risk Evaluation & Device Status (Synced with Automated Laravel AI)
+        $aiTeamByUser = collect($aiBriefing['team'] ?? [])->keyBy('user_id');
+
         $perUser = \DB::table('users')
             ->where('users.role', 'employee')
             ->leftJoin('biometric_logs', 'users.id', '=', 'biometric_logs.user_id')
@@ -68,6 +70,7 @@
         $pairedCount = 0;
         $totalOrgOvertime = 0;
         $selectedUserTier = null;
+        $selectedUserAiScore = null;
 
         foreach ($perUser as $u) {
             if ($u->log_count > 0) {
@@ -76,24 +79,36 @@
             $userOt = (float) ($overtimeByUser[$u->id] ?? 0);
             $totalOrgOvertime += $userOt;
 
-            $tier = 'low';
-            if (
-                ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr']) ||
-                ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2'] - 3) ||
-                ($u->avg_stress !== null && $u->avg_stress >= 70) ||
-                ($u->avg_sleep !== null && $u->avg_sleep < 5.0) ||
-                $userOt > $thresholds['max_overtime']
-            ) {
-                $tier = 'high';
+            $aiEmp = $aiTeamByUser->get($u->id);
+
+            if ($aiEmp) {
+                $aiTierLower = strtolower($aiEmp['tier']);
+                $tier = $aiTierLower === 'moderate' ? 'med' : $aiTierLower;
+            } else {
+                // Fallback only if $aiBriefing is unavailable
+                $tier = 'low';
+                if (
+                    ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr']) ||
+                    ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2'] - 3) ||
+                    ($u->avg_stress !== null && $u->avg_stress >= 70) ||
+                    ($u->avg_sleep !== null && $u->avg_sleep < 5.0) ||
+                    $userOt > $thresholds['max_overtime']
+                ) {
+                    $tier = 'high';
+                } elseif (
+                    ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr'] - 10) ||
+                    ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2']) ||
+                    ($u->avg_stress !== null && $u->avg_stress >= 40) ||
+                    ($u->avg_sleep !== null && $u->avg_sleep < 7.0) ||
+                    $userOt > $thresholds['max_overtime'] / 2
+                ) {
+                    $tier = 'med';
+                }
+            }
+
+            if ($tier === 'high') {
                 $high++;
-            } elseif (
-                ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr'] - 10) ||
-                ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2']) ||
-                ($u->avg_stress !== null && $u->avg_stress >= 40) ||
-                ($u->avg_sleep !== null && $u->avg_sleep < 7.0) ||
-                $userOt > $thresholds['max_overtime'] / 2
-            ) {
-                $tier = 'med';
+            } elseif ($tier === 'med') {
                 $med++;
             } else {
                 $low++;
@@ -101,6 +116,7 @@
 
             if ($selectedUser && (int) $u->id === (int) $selectedUser->id) {
                 $selectedUserTier = $tier;
+                $selectedUserAiScore = $aiEmp['score'] ?? null;
             }
         }
 
@@ -169,6 +185,66 @@
             (float) ($wb->avg_energy ?? 0),
             (float) ($wb->avg_work_stress ?? 0),
         ];
+
+        // 7. Live Organization Health Score & Trend Deltas (100 - AI Burnout Score)
+        $scopedEmployeeCount = $selectedUser ? 1 : count($perUser);
+        $dataDaysCount = count($labels);
+
+        if ($selectedUser && $selectedUserAiScore !== null) {
+            $orgHealthScore = (int) max(0, min(100, 100 - (int) $selectedUserAiScore));
+        } elseif (!$selectedUser && isset($aiBriefing['health_score'])) {
+            $orgHealthScore = (int) $aiBriefing['health_score'];
+        } else {
+            if ($selectedUser) {
+                $orgHealthScore = match ($selectedUserTier) {
+                    'high' => 25,
+                    'med' => 50,
+                    default => 85,
+                };
+            } else {
+                $totalEmp = max(1, count($perUser));
+                $orgHealthScore = (int) round(($low * 85 + $med * 50 + $high * 25) / $totalEmp);
+            }
+        }
+
+        // Exact inverse of Burnout Tiers: Low (0-39) => 61-100, Mod (40-69) => 31-60, High (70-100) => 0-30
+        $ringRadius = 26;
+        $ringCircumference = round(2 * pi() * $ringRadius, 2);
+        $ringOffset = round($ringCircumference * (1 - $orgHealthScore / 100), 2);
+        $ringColor = $orgHealthScore >= 61 ? '#10b981' : ($orgHealthScore >= 31 ? '#f59e0b' : '#e11d48');
+        $scoreTextClass =
+            $orgHealthScore >= 61 ? 'text-emerald-600' : ($orgHealthScore >= 31 ? 'text-amber-600' : 'text-rose-600');
+        $healthStatusLabel = $orgHealthScore >= 61 ? 'Healthy' : ($orgHealthScore >= 31 ? 'Moderate' : 'At Risk');
+
+        // Period-over-period biometric trend comparison (recent half vs earlier half of logged days)
+        $hrDelta = $sleepDelta = $stressDelta = null;
+        if ($logs->count() >= 2) {
+            $mid = (int) floor($logs->count() / 2);
+            $prevSlice = $logs->slice(0, $mid);
+            $currSlice = $logs->slice($mid);
+
+            $calcDelta = function ($curr, $prev) {
+                if ($curr === null || $prev === null || (float) $prev == 0.0) {
+                    return null;
+                }
+                return round((((float) $curr - (float) $prev) / (float) $prev) * 100, 1);
+            };
+
+            $hrDelta = $calcDelta(
+                $currSlice->pluck('avg_hr')->filter(fn($v) => $v !== null)->avg(),
+                $prevSlice->pluck('avg_hr')->filter(fn($v) => $v !== null)->avg(),
+            );
+            $sleepDelta = $calcDelta(
+                $currSlice->pluck('avg_sleep')->filter(fn($v) => $v !== null)->avg(),
+                $prevSlice->pluck('avg_sleep')->filter(fn($v) => $v !== null)->avg(),
+            );
+            $stressDelta = $calcDelta(
+                $currSlice->pluck('avg_stress')->filter(fn($v) => $v !== null)->avg(),
+                $prevSlice->pluck('avg_stress')->filter(fn($v) => $v !== null)->avg(),
+            );
+        }
+
+        $defaultPdfFilename = 'HR_Health_Report_' . trim(preg_replace('/[^a-z0-9]+/i', '_', $scopeLabel), '_') . '.pdf';
     @endphp
 
     <div class="py-12 bg-slate-100/70 min-h-screen">
@@ -245,6 +321,47 @@
 
             </div>
 
+            <!-- Automated Executive AI Briefing -->
+            @if (!empty($aiBriefing))
+                <div
+                    class="bg-white rounded-2xl shadow-sm border border-rose-200 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+                    <div class="flex items-start gap-4">
+                        <div
+                            class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl shrink-0">
+                            🤖
+                        </div>
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="text-base font-extrabold text-slate-800">Automated Executive AI Briefing</h3>
+                                <span
+                                    class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                    ● Native Laravel AI Engine
+                                </span>
+                            </div>
+                            <p class="text-sm font-semibold text-slate-700">{{ $aiBriefing['headline'] }}</p>
+                            <p class="text-xs text-slate-500">{{ $aiBriefing['policy_advice'] }}</p>
+                        </div>
+                    </div>
+                    <div
+                        class="flex items-center gap-4 shrink-0 bg-slate-50 px-5 py-3 rounded-xl border border-slate-200">
+                        <div class="text-center">
+                            <span class="text-xl font-black text-rose-600 block">{{ $aiBriefing['high'] }}</span>
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">High</span>
+                        </div>
+                        <div class="h-8 w-px bg-slate-200"></div>
+                        <div class="text-center">
+                            <span class="text-xl font-black text-amber-600 block">{{ $aiBriefing['moderate'] }}</span>
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Mod</span>
+                        </div>
+                        <div class="h-8 w-px bg-slate-200"></div>
+                        <div class="text-center">
+                            <span class="text-xl font-black text-emerald-600 block">{{ $aiBriefing['low'] }}</span>
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Low</span>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
             <!-- 2. HR Analytics Filter Bar & Deep-Dive Charts -->
             <div class="space-y-6">
                 <!-- Employee Filter Bar -->
@@ -255,16 +372,22 @@
                             <h3 class="text-lg font-extrabold text-slate-800">Analytics Scope: {{ $scopeLabel }}</h3>
                             @if ($selectedUserTier === 'high')
                                 <span
-                                    class="px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">High
-                                    Risk (Tier 3)</span>
+                                    class="px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    High Risk (Tier
+                                    3){{ $selectedUserAiScore !== null ? " • AI: {$selectedUserAiScore}/100" : '' }}
+                                </span>
                             @elseif ($selectedUserTier === 'med')
                                 <span
-                                    class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">Moderate
-                                    Risk (Tier 2)</span>
+                                    class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                    Moderate Risk (Tier
+                                    2){{ $selectedUserAiScore !== null ? " • AI: {$selectedUserAiScore}/100" : '' }}
+                                </span>
                             @elseif ($selectedUserTier === 'low')
                                 <span
-                                    class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Low
-                                    Risk (Tier 1)</span>
+                                    class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    Low Risk (Tier
+                                    1){{ $selectedUserAiScore !== null ? " • AI: {$selectedUserAiScore}/100" : '' }}
+                                </span>
                             @endif
                         </div>
                         <p class="text-xs text-slate-500">
@@ -338,20 +461,26 @@
                 <!-- Chart Row 3: Org Risk Distribution + Export Panel -->
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
                     <!-- Risk Distribution -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-                        <h3 class="text-sm font-extrabold text-slate-800 mb-1">Organization Burnout Risk Distribution
-                        </h3>
-                        <p class="text-xs text-slate-500 mb-4">All monitored employees grouped by active risk threshold
-                        </p>
-                        <div class="max-w-xs mx-auto">
+                    <div
+                        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-800 mb-1">Organization Burnout Risk
+                                Distribution
+                            </h3>
+                            <p class="text-xs text-slate-500 mb-4">All monitored employees grouped by automated AI risk
+                                tier
+                            </p>
+                        </div>
+                        <div class="max-w-xs mx-auto w-full my-auto">
                             <canvas id="riskChart" height="220"></canvas>
                         </div>
                     </div>
 
-                    <!-- High Risk Alerts + Export Card -->
+                    <!-- High Risk Alerts + Enhanced Export Card -->
                     <div
-                        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 flex flex-col justify-between space-y-6">
+                        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 flex flex-col justify-between space-y-5">
                         <div class="space-y-4">
+                            <!-- Card Header -->
                             <div class="flex items-center gap-3">
                                 <span class="text-3xl">📊</span>
                                 <div>
@@ -362,6 +491,7 @@
                                 </div>
                             </div>
 
+                            <!-- Active Alert Banner -->
                             <div
                                 class="p-4 rounded-xl {{ $high > 0 ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200' }}">
                                 <p class="text-xs font-bold {{ $high > 0 ? 'text-rose-700' : 'text-emerald-700' }}">
@@ -373,8 +503,162 @@
                                     {{ $thresholds['max_overtime'] }} hrs
                                 </p>
                             </div>
+
+                            <!-- What's Included + Metadata Pills -->
+                            <div class="space-y-3 pt-1">
+                                <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    📋 What's Included in the Report
+                                </p>
+                                <ul class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600">
+                                    <li class="flex items-center gap-1.5"><span
+                                            class="text-emerald-600 font-bold">✓</span> Heart Rate &amp; SpO2 trends
+                                    </li>
+                                    <li class="flex items-center gap-1.5"><span
+                                            class="text-emerald-600 font-bold">✓</span> Sleep vs. Watch Stress index
+                                    </li>
+                                    <li class="flex items-center gap-1.5"><span
+                                            class="text-emerald-600 font-bold">✓</span> Workload &amp; Overtime
+                                        breakdown</li>
+                                    <li class="flex items-center gap-1.5"><span
+                                            class="text-emerald-600 font-bold">✓</span> Wellbeing radar + Risk tiers
+                                    </li>
+                                </ul>
+
+                                <div class="flex flex-wrap items-center gap-2 pt-1">
+                                    <span
+                                        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-700 border border-slate-200">
+                                        👥 {{ $scopedEmployeeCount }}
+                                        {{ $scopedEmployeeCount === 1 ? 'Employee' : 'Employees' }}
+                                    </span>
+                                    <span
+                                        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-700 border border-slate-200">
+                                        📅 {{ $dataDaysCount }} {{ $dataDaysCount === 1 ? 'Data Day' : 'Data Days' }}
+                                    </span>
+                                    <span
+                                        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-700 border border-slate-200">
+                                        🕒
+                                        {{ $latestDataSync ? \Carbon\Carbon::parse($latestDataSync)->format('M d, g:i A') : 'No sync yet' }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Organization Health Score Ring + Trend Comparison -->
+                            <div class="pt-4 border-t border-slate-100">
+                                <div class="flex items-center justify-between mb-3">
+                                    <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        📈 {{ $selectedUser ? 'Employee' : 'Organization' }} Health Score
+                                    </p>
+                                    <span class="text-[11px] font-medium text-slate-400">vs. prior logged days</span>
+                                </div>
+
+                                <div class="flex items-center justify-between gap-6">
+                                    <!-- Properly Centered SVG Circular Gauge -->
+                                    <div class="flex items-center gap-3">
+                                        <div class="relative w-16 h-16 flex items-center justify-center shrink-0">
+                                            <svg class="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
+                                                <circle cx="32" cy="32" r="{{ $ringRadius }}"
+                                                    stroke="#e2e8f0" stroke-width="6" fill="none" />
+                                                <circle cx="32" cy="32" r="{{ $ringRadius }}"
+                                                    stroke="{{ $ringColor }}" stroke-width="6"
+                                                    stroke-linecap="round" fill="none"
+                                                    stroke-dasharray="{{ $ringCircumference }}"
+                                                    stroke-dashoffset="{{ $ringOffset }}" />
+                                            </svg>
+                                            <span
+                                                class="absolute inset-0 flex items-center justify-center text-base font-black {{ $scoreTextClass }}">
+                                                {{ $orgHealthScore }}
+                                            </span>
+                                        </div>
+                                        <div class="text-xs">
+                                            <p class="font-bold text-slate-800">{{ $healthStatusLabel }}</p>
+                                            <p class="text-[11px] text-slate-400">out of 100</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Live Period Trend Deltas -->
+                                    <div class="flex-1 max-w-[210px] space-y-1.5 text-xs">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-500">Avg Heart Rate</span>
+                                            @if ($hrDelta !== null)
+                                                <span
+                                                    class="font-bold {{ $hrDelta <= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
+                                                    {{ $hrDelta > 0 ? '↑' : ($hrDelta < 0 ? '↓' : '→') }}{{ abs($hrDelta) }}%
+                                                </span>
+                                            @else
+                                                <span class="font-semibold text-slate-400">—</span>
+                                            @endif
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-500">Sleep Quality</span>
+                                            @if ($sleepDelta !== null)
+                                                <span
+                                                    class="font-bold {{ $sleepDelta >= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
+                                                    {{ $sleepDelta > 0 ? '↑' : ($sleepDelta < 0 ? '↓' : '→') }}{{ abs($sleepDelta) }}%
+                                                </span>
+                                            @else
+                                                <span class="font-semibold text-slate-400">—</span>
+                                            @endif
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-500">Stress Levels</span>
+                                            @if ($stressDelta !== null)
+                                                <span
+                                                    class="font-bold {{ $stressDelta <= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
+                                                    {{ $stressDelta > 0 ? '↑' : ($stressDelta < 0 ? '↓' : '→') }}{{ abs($stressDelta) }}%
+                                                </span>
+                                            @else
+                                                <span class="font-semibold text-slate-400">—</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Last Generated Report Card (Live-synced via localStorage on export) -->
+                            <div class="pt-4 border-t border-slate-100 space-y-2">
+                                <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    📄 Last Generated Report
+                                </p>
+                                <div
+                                    class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <span
+                                            class="px-2 py-1 rounded-md text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
+                                            PDF
+                                        </span>
+                                        <div class="min-w-0">
+                                            <p id="lastReportFilename"
+                                                class="text-xs font-bold text-slate-800 truncate">
+                                                {{ $defaultPdfFilename }}
+                                            </p>
+                                            <p id="lastReportMeta" class="text-[11px] text-slate-500">
+                                                Ready to export &bull; 2 pages
+                                            </p>
+                                            <div class="flex items-center gap-2 mt-1">
+                                                <span id="lastReportStatus"
+                                                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                                    ✓ Ready
+                                                </span>
+                                                <span id="lastReportPages"
+                                                    class="text-[10px] font-semibold text-slate-400">
+                                                    2 pages (A4 Landscape)
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button type="button" onclick="exportPDF()" title="Download PDF Report"
+                                        class="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white border border-transparent hover:border-slate-200 transition shrink-0">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2"
+                                            viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
 
+                        <!-- Export Action Buttons -->
                         <div class="flex flex-col sm:flex-row items-center gap-3 pt-4 border-t border-slate-100">
                             <button type="button" onclick="exportPDF()"
                                 class="w-full sm:flex-1 py-3 px-5 bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white text-xs font-bold rounded-xl transition shadow-sm">
@@ -403,7 +687,7 @@
                                 Settings
                             </h3>
                             <p class="text-xs text-slate-500">Configure global criteria that immediately recalculate
-                                Moderate and High fatigue tier alerts across this dashboard.</p>
+                                automated AI burnout scores across all portals.</p>
                         </div>
                     </div>
                     <span
@@ -743,6 +1027,20 @@
                     return `${prefix}_${slug}.${ext}`;
                 }
 
+                // Hydrate "Last Generated Report" card from localStorage
+                function renderLastReportCard() {
+                    try {
+                        const saved = JSON.parse(localStorage.getItem('sehtms_last_hr_pdf') || 'null');
+                        if (!saved) return;
+                        document.getElementById('lastReportFilename').textContent = saved.filename;
+                        document.getElementById('lastReportMeta').textContent =
+                            `Generated ${saved.generatedAt} • ${saved.sizeLabel}`;
+                        document.getElementById('lastReportStatus').textContent = '✓ Complete';
+                        document.getElementById('lastReportPages').textContent = `${saved.pages} pages`;
+                    } catch (e) {}
+                }
+                renderLastReportCard();
+
                 // CSV Export (Includes HR, SpO2, Sleep, Stress)
                 function exportCSV() {
                     let csv = "Date,Avg Heart Rate (BPM),Avg SpO2 (%),Avg Sleep (Hrs),Avg Watch Stress (1-100)\n";
@@ -763,7 +1061,7 @@
                     window.URL.revokeObjectURL(url);
                 }
 
-                // Multi-Page PDF Export
+                // Multi-Page PDF Export + Live Update of Last Generated Report Card
                 async function exportPDF() {
                     const {
                         jsPDF
@@ -816,10 +1114,29 @@
                     doc.text('Org Risk Distribution', 222, 30);
                     doc.addImage(riskChart.toBase64Image(), 'PNG', 222, 33, 60, 60);
 
-                    doc.save(safeFileName('HR_Health_Report', 'pdf'));
+                    const filename = safeFileName('HR_Health_Report', 'pdf');
+                    const pdfBlob = doc.output('blob');
+                    const sizeKb = Math.round(pdfBlob.size / 1024);
+                    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+                    const nowStr = new Date().toLocaleString('en-MY', {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                        hour12: true
+                    });
+
+                    localStorage.setItem('sehtms_last_hr_pdf', JSON.stringify({
+                        filename,
+                        generatedAt: nowStr,
+                        sizeLabel,
+                        pages: doc.getNumberOfPages()
+                    }));
+                    renderLastReportCard();
+
+                    doc.save(filename);
                 }
             </script>
-
         </div>
     </div>
 </x-app-layout>

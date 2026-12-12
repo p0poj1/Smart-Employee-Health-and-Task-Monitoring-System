@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\EmployeeDashboardController;
 use App\Http\Controllers\ProfileController;
+use App\Services\BurnoutAiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -35,13 +36,15 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/employee/report-issue', [EmployeeDashboardController::class, 'storeIssue'])->name('employee.report.issue');
     Route::post('/employee/biometrics/manual', [EmployeeDashboardController::class, 'storeManualBiometrics'])->name('employee.biometrics.manual');
     Route::post('/employee/biometrics/reset', [EmployeeDashboardController::class, 'resetManualBiometrics'])->name('employee.biometrics.reset');
+    Route::post('/employee/tasks/{id}/complete', [EmployeeDashboardController::class, 'completeTask'])->name('employee.tasks.complete');
 
     // ==========================================
     // MANAGER PORTAL & SUPERVISORY ROUTES
     // ==========================================
-    Route::get('/manager/dashboard', function () {
+    Route::get('/manager/dashboard', function (BurnoutAiService $aiService) {
         abort_if(auth()->user()->role !== 'manager', 403, 'Access denied: Manager portal only.');
-        return view('manager.dashboard');
+        $teamAi = $aiService->getTeamInsights();
+        return view('manager.dashboard', compact('teamAi'));
     })->name('manager.dashboard');
 
     Route::post('/manager/tickets/{id}/resolve', function ($id) {
@@ -59,10 +62,18 @@ Route::middleware(['auth'])->group(function () {
         return back()->with('success_manager', '✅ Ticket marked as resolved.');
     })->name('manager.tickets.resolve');
 
-    Route::post('/manager/relieve/{userId}', function ($userId) {
+    Route::post('/manager/relieve/{userId}', function ($userId, BurnoutAiService $aiService) {
         abort_if(auth()->user()->role !== 'manager', 403);
 
         $employee = DB::table('users')->where('id', $userId)->first();
+
+        DB::table('task_logs')
+            ->where('user_id', $userId)
+            ->whereIn('status', ['in_progress', 'pending'])
+            ->update([
+                'status'     => 'completed',
+                'updated_at' => now(),
+            ]);
 
         DB::table('issue_tickets')
             ->where('user_id', $userId)
@@ -72,19 +83,23 @@ Route::middleware(['auth'])->group(function () {
                 'updated_at' => now(),
             ]);
 
+        // Re-evaluate employee automatically after manager intervention
+        $aiService->evaluateEmployee((int) $userId);
+
         $name = $employee->name ?? 'Employee';
-        return back()->with('success_manager', "✅ Workload relief initiated for {$name}. Open strain flags cleared for task redistribution.");
+        return back()->with('success_manager', "✅ Workload relief initiated for {$name}. Active tasks & open strain tickets cleared, and AI risk refreshed.");
     })->name('manager.relieve');
 
     // ==========================================
     // HR PORTAL & GOVERNANCE ROUTES
     // ==========================================
-    Route::get('/hr/dashboard', function () {
+    Route::get('/hr/dashboard', function (BurnoutAiService $aiService) {
         abort_if(auth()->user()->role !== 'hr', 403, 'Access denied: HR portal only.');
-        return view('hr.dashboard');
+        $aiBriefing = $aiService->getOrganizationBriefing();
+        return view('hr.dashboard', compact('aiBriefing'));
     })->name('hr.dashboard');
 
-    Route::post('/hr/thresholds', function (Request $request) {
+    Route::post('/hr/thresholds', function (Request $request, BurnoutAiService $aiService) {
         abort_if($request->user()->role !== 'hr', 403);
 
         $data = $request->validate([
@@ -95,7 +110,10 @@ Route::middleware(['auth'])->group(function () {
 
         file_put_contents(storage_path('app/hr_thresholds.json'), json_encode($data, JSON_PRETTY_PRINT));
 
-        return back()->with('success_thresholds', '✅ Global burnout risk thresholds saved and applied!');
+        // Automatically recalculate AI burnout scores for ALL employees under the new HR rules
+        $count = $aiService->evaluateAllEmployees();
+
+        return back()->with('success_thresholds', "✅ Global thresholds saved & Automated AI re-assessed {$count} employee(s)!");
     })->name('hr.thresholds.save');
 
     // Default Breeze Profile Routes

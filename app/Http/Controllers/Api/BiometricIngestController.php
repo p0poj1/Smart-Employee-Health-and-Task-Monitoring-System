@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\BurnoutAiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -10,8 +11,10 @@ use Carbon\Carbon;
 
 class BiometricIngestController extends Controller
 {
-    public function store(Request $request)
+    public function store(Request $request, BurnoutAiService $aiService)
     {
+        Log::info('HC Webhook Payload:', $request->all());
+
         // 1. Handle HC Webhook (Health Connect JSON payload)
         if ($request->has('heart_rate') || $request->has('oxygen_saturation')) {
             $hrRecords   = is_array($request->input('heart_rate')) ? $request->input('heart_rate') : [];
@@ -60,7 +63,6 @@ class BiometricIngestController extends Controller
                 $spo2 = (int) ($latestRow->spo2 ?? 98);
             }
 
-            // Preserve latest manually entered stress_level and sleep_minutes
             $id = DB::table('biometric_logs')->insertGetId([
                 'user_id'        => 4,
                 'heart_rate_bpm' => $bpm,
@@ -70,12 +72,17 @@ class BiometricIngestController extends Controller
                 'sync_timestamp' => $syncTime,
             ], 'biometric_id');
 
+            // Automatically recalculate AI burnout risk on every smartwatch sync
+            $aiResult = $aiService->evaluateEmployee(4);
+
             return response()->json([
                 'status'         => 'success',
                 'source'         => 'health_connect',
                 'biometric_id'   => $id,
                 'heart_rate_bpm' => $bpm,
                 'spo2'           => $spo2,
+                'ai_score'       => $aiResult['calculated_score'],
+                'ai_risk_level'  => $aiResult['risk_level'],
             ], 201);
         }
 
@@ -96,9 +103,13 @@ class BiometricIngestController extends Controller
             'sync_timestamp' => now(),
         ], 'biometric_id');
 
+        $aiResult = $aiService->evaluateEmployee(4);
+
         return response()->json([
-            'status'       => 'success',
-            'biometric_id' => $id,
+            'status'        => 'success',
+            'biometric_id'  => $id,
+            'ai_score'      => $aiResult['calculated_score'],
+            'ai_risk_level' => $aiResult['risk_level'],
         ], 201);
     }
 }

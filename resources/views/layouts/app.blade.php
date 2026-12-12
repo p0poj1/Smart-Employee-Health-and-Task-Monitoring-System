@@ -11,6 +11,60 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
 
+        <!-- SEHTMS Theme Engine (Anti-Flash + Live Chart.js Sync) -->
+        <script>
+            (function () {
+                const saved = localStorage.getItem('sehtms_theme');
+                const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const isDark = saved ? saved === 'dark' : false; // Defaults to Light; swap false -> prefersDark to follow OS
+                if (isDark) document.documentElement.classList.add('dark');
+
+                window.sehtmsSyncThemeUI = function () {
+                    const dark = document.documentElement.classList.contains('dark');
+                    document.querySelectorAll('.sehtms-icon-moon').forEach((el) => {
+                        el.classList.toggle('hidden', dark);
+                        el.classList.toggle('inline-flex', !dark);
+                    });
+                    document.querySelectorAll('.sehtms-icon-sun').forEach((el) => {
+                        el.classList.toggle('hidden', !dark);
+                        el.classList.toggle('inline-flex', dark);
+                    });
+
+                    // Auto-sync Chart.js colors on HR & Manager dashboards
+                    if (window.Chart) {
+                        const textCol = dark ? '#cbd5e1' : '#475569';
+                        const gridCol = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.22)';
+                        Chart.defaults.color = textCol;
+                        Chart.defaults.borderColor = gridCol;
+
+                        Object.values(Chart.instances || {}).forEach((chart) => {
+                            if (chart.options?.plugins?.legend?.labels) {
+                                chart.options.plugins.legend.labels.color = textCol;
+                            }
+                            if (chart.options?.scales) {
+                                Object.values(chart.options.scales).forEach((scale) => {
+                                    if (scale.ticks) scale.ticks.color = textCol;
+                                    if (scale.grid) scale.grid.color = gridCol;
+                                    if (scale.angleLines) scale.angleLines.color = gridCol;
+                                    if (scale.pointLabels) scale.pointLabels.color = textCol;
+                                });
+                            }
+                            chart.update('none');
+                        });
+                    }
+                };
+
+                window.sehtmsToggleTheme = function () {
+                    const dark = document.documentElement.classList.toggle('dark');
+                    localStorage.setItem('sehtms_theme', dark ? 'dark' : 'light');
+                    window.sehtmsSyncThemeUI();
+                };
+
+                document.addEventListener('DOMContentLoaded', window.sehtmsSyncThemeUI);
+                window.addEventListener('load', window.sehtmsSyncThemeUI);
+            })();
+        </script>
+
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
