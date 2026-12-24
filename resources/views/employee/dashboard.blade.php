@@ -27,6 +27,22 @@
     </x-slot>
 
     @php
+        // Load Global HR Risk Thresholds (live-synced with HR Governance Portal)
+        $thresholdFile = storage_path('app/hr_thresholds.json');
+        $thresholds = file_exists($thresholdFile)
+            ? array_merge(
+                ['max_overtime' => 8, 'min_spo2' => 95, 'max_hr' => 95],
+                json_decode(file_get_contents($thresholdFile), true) ?? [],
+            )
+            : ['max_overtime' => 8, 'min_spo2' => 95, 'max_hr' => 95];
+
+        $maxOvertime = (float) ($thresholds['max_overtime'] ?? 8);
+        $minSpo2 = (int) ($thresholds['min_spo2'] ?? 95);
+        $maxHr = (int) ($thresholds['max_hr'] ?? 95);
+        $hrBaselineMax = max(75, $maxHr - 10);
+        $maxOtLabel = rtrim(rtrim(number_format($maxOvertime, 1, '.', ''), '0'), '.');
+
+        $empFirstName = explode(' ', Auth::user()->name)[0];
         $score = (int) round($latestAssessment->calculated_score ?? ($latestAssessment->risk_score ?? 0));
         $tier = $latestAssessment->risk_tier ?? ($latestAssessment->risk_level ?? 'Low');
         $aiSummary =
@@ -37,6 +53,16 @@
             $latestAssessment->recommendation ?? 'Your workload and physiological balance are optimal. Keep it up!',
         );
         $activeTaskCount = isset($activeTasks) ? $activeTasks->count() : 0;
+
+        // Weekly Overtime scoped from Monday 12:00 AM (Asia/Kuala_Lumpur) — auto-resets every Monday
+        $weekStart = \Illuminate\Support\Carbon::now('Asia/Kuala_Lumpur')->startOfWeek(
+            \Illuminate\Support\Carbon::MONDAY,
+        );
+
+        $weeklyOvertime = (float) \Illuminate\Support\Facades\DB::table('task_logs')
+            ->where('user_id', \Illuminate\Support\Facades\Auth::id())
+            ->where('log_date', '>=', $weekStart->toDateString())
+            ->sum('overtime_hours');
     @endphp
 
     <div class="py-12 bg-slate-100/70 min-h-screen">
@@ -125,7 +151,7 @@
                     </div>
                 </div>
 
-                <!-- Heart Rate (Live from Watch) -->
+                <!-- Heart Rate (Live from Watch — synced with HR max_hr threshold) -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
@@ -137,10 +163,12 @@
                         <span id="live-bpm" class="text-3xl font-black text-slate-800 tracking-tight">--</span>
                         <span class="text-xs font-bold text-slate-400 uppercase">BPM</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">Normal baseline range (60–85 BPM)</p>
+                    <p id="live-hr-note" class="text-xs text-slate-500 leading-relaxed">
+                        Alert threshold: &ge; {{ $maxHr }} BPM (Baseline: 60&ndash;{{ $hrBaselineMax }} BPM)
+                    </p>
                 </div>
 
-                <!-- SpO2 Blood Oxygen (Live from Watch) -->
+                <!-- SpO2 Blood Oxygen (Live from Watch — synced with HR min_spo2 threshold) -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
@@ -152,7 +180,9 @@
                         <span id="live-spo2" class="text-3xl font-black text-slate-800 tracking-tight">--</span>
                         <span class="text-xs font-bold text-slate-400 uppercase">%</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">Healthy saturation target (95%–100%)</p>
+                    <p id="live-spo2-note" class="text-xs text-slate-500 leading-relaxed">
+                        Healthy saturation target ({{ $minSpo2 }}%&ndash;100%)
+                    </p>
                 </div>
 
                 <!-- Watch Stress Index (Manual Input from Band) -->
@@ -187,7 +217,7 @@
                         hours below</p>
                 </div>
 
-                <!-- Weekly Overtime (Dynamic from Controller) -->
+                <!-- Weekly Overtime (Synced with HR max_overtime + Resets Every Monday 12:00 AM MYT) -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
@@ -197,15 +227,20 @@
                     </div>
                     <div class="my-2 flex items-baseline gap-2">
                         <span
-                            class="text-3xl font-black {{ $weeklyOvertime >= 8 ? 'text-rose-600' : 'text-amber-600' }} tracking-tight">
+                            class="text-3xl font-black {{ $weeklyOvertime >= $maxOvertime ? 'text-rose-600' : 'text-amber-600' }} tracking-tight">
                             +{{ number_format($weeklyOvertime, 1) }}
                         </span>
                         <span class="text-xs font-bold text-slate-400 uppercase">Hours</span>
                     </div>
-                    <p
-                        class="text-xs {{ $weeklyOvertime >= 8 ? 'text-rose-600 font-semibold' : 'text-slate-500' }} leading-relaxed">
-                        {{ $weeklyOvertime >= 8 ? 'Overtime limit exceeded (≥ 8 hrs)' : 'Safe threshold quota (< 8 hrs)' }}
-                    </p>
+                    <div class="space-y-0.5">
+                        <p
+                            class="text-xs {{ $weeklyOvertime >= $maxOvertime ? 'text-rose-600 font-semibold' : 'text-slate-500' }} leading-relaxed">
+                            {{ $weeklyOvertime >= $maxOvertime ? "Overtime limit exceeded (≥ {$maxOtLabel} hrs)" : "Safe threshold quota (< {$maxOtLabel} hrs)" }}
+                        </p>
+                        <p class="text-[11px] text-slate-400">
+                            Resets every Monday at 12:00 AM
+                        </p>
+                    </div>
                 </div>
 
             </div>
@@ -293,7 +328,6 @@
                         </div>
 
                         <div class="space-y-3.5 relative">
-                            <!-- Vertical Timeline Line -->
                             <div class="absolute left-[17px] top-3 bottom-3 w-0.5 bg-slate-200"></div>
 
                             <!-- Morning Item -->
@@ -367,7 +401,13 @@
                                 ✨
                             </span>
                             <div>
-                                <h4 class="font-extrabold text-slate-800 text-sm leading-tight">Ask Aura</h4>
+                                <div class="flex items-center gap-2">
+                                    <h4 class="font-extrabold text-slate-800 text-sm leading-tight">Ask Aura</h4>
+                                    <span id="aura-engine-badge"
+                                        class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                        ✨ Hybrid AI
+                                    </span>
+                                </div>
                                 <span class="text-[10px] font-semibold text-emerald-600 flex items-center gap-1">
                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
                                     AI Wellness Co-Pilot
@@ -390,7 +430,7 @@
                             </div>
                             <div id="aura-welcome-msg"
                                 class="bg-white px-3.5 py-2.5 rounded-2xl rounded-tl-none shadow-sm border border-slate-200/80 text-xs text-slate-700 leading-relaxed">
-                                Hi {{ explode(' ', Auth::user()->name)[0] }}! I'm <strong>Aura</strong>. Your current
+                                Hi {{ $empFirstName }}! I'm <strong>Aura</strong>. Your current
                                 AI Burnout Score is <strong>{{ $score }}/100 ({{ $tier }}
                                     Risk)</strong>.
                                 Syncing your live vitals — ask me anything below!
@@ -399,7 +439,6 @@
                     </div>
 
                     <div class="p-4 border-t border-slate-100 bg-white space-y-2.5">
-                        <!-- Compact 2x2 Quick Question Grid -->
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                             <button type="button" onclick="askAura('sleep')"
                                 class="text-left text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold py-2 px-3 rounded-xl transition border border-indigo-100 truncate">
@@ -419,12 +458,11 @@
                             </button>
                         </div>
 
-                        <!-- Free-Text Input Bar -->
                         <form onsubmit="handleAuraInput(event)" class="flex items-center gap-2">
                             <input id="aura-input" type="text" autocomplete="off"
-                                placeholder="Ask Aura: 'am i okay?', stress, sleep, caffeine..."
+                                placeholder="Ask Aura anything: 'sleep and hydrate', 'am i okay?', stress..."
                                 class="flex-1 text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition">
-                            <button type="submit"
+                            <button id="aura-send-btn" type="submit"
                                 class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-bold rounded-xl shadow-sm transition shrink-0">
                                 Send
                             </button>
@@ -480,15 +518,16 @@
                                     <label
                                         class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Standard
                                         Hours</label>
-                                    <input type="number" step="0.5" name="hours_spent" value="4.0" required
+                                    <input type="number" step="0.5" min="0" name="hours_spent"
+                                        value="4.0" required
                                         class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 bg-slate-50 transition">
                                 </div>
                                 <div class="space-y-2">
                                     <label
                                         class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Overtime
                                         (Hours)</label>
-                                    <input type="number" step="0.5" name="overtime_hours" value="1.5"
-                                        required
+                                    <input type="number" step="0.5" min="0" name="overtime_hours"
+                                        value="1.5" required
                                         class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 bg-slate-50 transition">
                                 </div>
                             </div>
@@ -496,7 +535,8 @@
                             <div class="space-y-2">
                                 <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Work
                                     Date</label>
-                                <input type="date" name="log_date" value="{{ date('Y-m-d') }}" required
+                                <input type="date" name="log_date"
+                                    value="{{ now('Asia/Kuala_Lumpur')->toDateString() }}" required
                                     class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 bg-slate-50 transition">
                             </div>
 
@@ -666,10 +706,8 @@
                     <div id="emp-task-list" class="space-y-3">
                         @foreach ($activeTasks as $task)
                             <div class="emp-task-item p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-                                data-idx="{{ $loop->index }}"
-                                data-title="{{ strtolower($task->task_title) }}"
-                                data-date="{{ $task->log_date }}"
-                                data-hours="{{ (float) $task->hours_spent }}"
+                                data-idx="{{ $loop->index }}" data-title="{{ strtolower($task->task_title) }}"
+                                data-date="{{ $task->log_date }}" data-hours="{{ (float) $task->hours_spent }}"
                                 data-ot="{{ (float) $task->overtime_hours }}">
                                 <div class="space-y-1">
                                     <div class="flex items-center gap-2 flex-wrap">
@@ -787,12 +825,17 @@
     <!-- Aura AI Co-Pilot + Live Smartwatch Telemetry Auto-Sync + Active Task Filter -->
     <script>
         const auraState = {
-            firstName: @json(explode(' ', Auth::user()->name)[0]),
+            firstName: @json($empFirstName),
             aiScore: @json($score),
             aiTier: @json($tier),
             aiSummary: @json($aiSummary),
             weeklyOvertime: @json((float) $weeklyOvertime),
             activeTasks: @json($activeTaskCount),
+            maxOvertime: @json($maxOvertime),
+            maxOtLabel: @json($maxOtLabel),
+            minSpo2: @json($minSpo2),
+            maxHr: @json($maxHr),
+            hrBaselineMax: @json($hrBaselineMax),
             bpm: null,
             spo2: null,
             stress: null,
@@ -809,7 +852,7 @@
                 .replace(/'/g, '&#39;');
         }
 
-        // Update Aura's 3-Part Daily Briefing using independent, accurate metric checks
+        // Update Aura's 3-Part Daily Briefing using live HR thresholds
         function updateAuraBriefing() {
             const msgMorning = document.getElementById('ai-msg-morning');
             const msgAfternoon = document.getElementById('ai-msg-afternoon');
@@ -822,17 +865,21 @@
                 weeklyOvertime,
                 activeTasks,
                 aiScore,
-                aiTier
+                aiTier,
+                maxOvertime,
+                minSpo2,
+                maxHr,
+                hrBaselineMax
             } = auraState;
 
-            // 1. Morning: Heart Rate & SpO2
+            // 1. Morning: Heart Rate & SpO2 vs live HR thresholds
             if (bpm === null) {
                 msgMorning.innerHTML =
                     `Waiting for your latest <strong class="text-indigo-600">Band 9 Active</strong> sync. Stay hydrated with 500ml of water while starting your tasks.`;
-            } else if (bpm >= 95 || (spo2 !== null && spo2 < 95)) {
+            } else if (bpm >= maxHr || (spo2 !== null && spo2 < minSpo2)) {
                 msgMorning.innerHTML =
-                    `Watch detected elevated cardio strain (<strong class="text-rose-600">${bpm} BPM</strong>, SpO2 <strong class="text-sky-600">${spo2 ?? 98}%</strong>). <strong class="text-indigo-600">Step away for 5 minutes</strong>, drink water, and run 4-4-4-4 box breathing.`;
-            } else if (bpm >= 85) {
+                    `Watch detected elevated cardio strain (<strong class="text-rose-600">${bpm} BPM</strong>, SpO2 <strong class="text-sky-600">${spo2 ?? 98}%</strong> — HR policy alert: ≥ ${maxHr} BPM / &lt; ${minSpo2}% SpO2). <strong class="text-indigo-600">Step away for 5 minutes</strong>, drink water, and run 4-4-4-4 box breathing.`;
+            } else if (bpm >= hrBaselineMax) {
                 msgMorning.innerHTML =
                     `Your Heart Rate is slightly above resting baseline at <strong class="text-amber-600">${bpm} BPM</strong> (SpO2 ${spo2 ?? 98}%). <strong class="text-sky-600">Drink 500ml of water</strong> and relax your shoulders between blocks.`;
             } else {
@@ -840,7 +887,7 @@
                     `Cardio vitals look steady at <strong class="text-emerald-600">${bpm} BPM</strong> and <strong class="text-sky-600">${spo2 ?? 98}% SpO2</strong>. Keep hydrating to sustain morning focus.`;
             }
 
-            // 2. Afternoon: Watch Stress + Active Tasks + Overtime
+            // 2. Afternoon: Watch Stress + Active Tasks + Weekly Overtime vs HR cap
             const afternoonFlags = [];
             if (stress !== null && stress >= 70) afternoonFlags.push(
                 `high watch stress (<strong class="text-rose-600">${stress}/100</strong>)`);
@@ -848,7 +895,7 @@
                 `moderate watch stress (<strong class="text-amber-600">${stress}/100</strong>)`);
 
             if (activeTasks > 5) afternoonFlags.push(`<strong class="text-amber-600">${activeTasks} active tasks</strong>`);
-            if (weeklyOvertime >= 8) afternoonFlags.push(
+            if (weeklyOvertime >= maxOvertime) afternoonFlags.push(
                 `<strong class="text-rose-600">+${weeklyOvertime.toFixed(1)}h weekly OT</strong>`);
 
             if (afternoonFlags.length > 0) {
@@ -905,7 +952,7 @@
             return options[idx];
         }
 
-        // Generate varied, context-aware Aura replies from live telemetry + BurnoutAiService
+        // Generate varied, context-aware Aura replies using live HR thresholds
         function buildAuraReply(intent) {
             const {
                 firstName,
@@ -917,7 +964,12 @@
                 activeTasks,
                 aiScore,
                 aiTier,
-                aiSummary
+                aiSummary,
+                maxOvertime,
+                maxOtLabel,
+                minSpo2,
+                maxHr,
+                hrBaselineMax
             } = auraState;
             const name = escapeHtml(firstName);
 
@@ -927,9 +979,13 @@
                     `your <strong>${sleepHrs.toFixed(1)}h</strong> sleep is below target`);
                 if (stress !== null && stress >= 40) issues.push(
                     `watch stress is sitting at <strong>${stress}/100</strong>`);
-                if (bpm !== null && bpm >= 90) issues.push(`heart rate is elevated (<strong>${bpm} BPM</strong>)`);
+                if (bpm !== null && bpm >= maxHr) issues.push(
+                    `heart rate is at/above the ${maxHr} BPM alert limit (<strong>${bpm} BPM</strong>)`);
+                if (spo2 !== null && spo2 < minSpo2) issues.push(
+                    `blood oxygen dipped below ${minSpo2}% (<strong>${spo2}%</strong>)`);
                 if (activeTasks > 5) issues.push(`you have <strong>${activeTasks} active tasks</strong> open`);
-                if (weeklyOvertime >= 8) issues.push(`weekly overtime hit <strong>+${weeklyOvertime.toFixed(1)}h</strong>`);
+                if (weeklyOvertime >= maxOvertime) issues.push(
+                    `weekly overtime hit <strong>+${weeklyOvertime.toFixed(1)}h</strong> (cap: ${maxOtLabel}h)`);
 
                 if (issues.length === 0) {
                     return pickFresh('okay_good', [
@@ -963,7 +1019,7 @@
             if (intent === 'burnout') {
                 return pickFresh('burnout', [
                     `Your AI Risk Score is <strong>${aiScore}/100 (${aiTier} Risk)</strong>. ${escapeHtml(aiSummary)} ${aiScore >= 40 ? 'Closing 1–2 active tasks or logging better sleep will drop this score fast.' : 'You are safely inside healthy HR limits right now.'}`,
-                    `Here's the breakdown: <strong>${aiScore}/100 (${aiTier})</strong> is calculated from 40% biometrics, 35% workload, and 25% wellbeing. Right now: ${escapeHtml(aiSummary)}`
+                    `Here's the breakdown: <strong>${aiScore}/100 (${aiTier})</strong> is calculated from 40% biometrics, 35% workload, and 25% wellbeing under HR rules (HR ≥ ${maxHr} BPM, SpO2 &lt; ${minSpo2}%, OT ≥ ${maxOtLabel}h). Right now: ${escapeHtml(aiSummary)}`
                 ]);
             }
 
@@ -971,25 +1027,27 @@
                 if (bpm === null) {
                     return `Waiting on your Xiaomi Band 9 Active sync — tap Sync in HC Webhook and I'll read your live BPM and SpO2 immediately.`;
                 }
-                const hrStatus = bpm >= 95 ? 'above the HR alert threshold' : (bpm >= 85 ? 'slightly above normal resting' :
-                    'right inside the healthy 60–85 BPM range');
+                const hrStatus = bpm >= maxHr ? `at/above the HR alert threshold (${maxHr} BPM)` :
+                    (bpm >= hrBaselineMax ? `slightly above the 60–${hrBaselineMax} BPM resting baseline` :
+                        `right inside the healthy 60–${hrBaselineMax} BPM range`);
                 const spo2Val = spo2 ?? 98;
+                const spo2Warn = spo2Val < minSpo2 ? ` (below HR's ${minSpo2}% SpO2 target)` : '';
                 return pickFresh('hr', [
-                    `Your live Heart Rate is <strong>${bpm} BPM</strong> (${hrStatus}) and Blood Oxygen is <strong>${spo2Val}%</strong>. ${bpm >= 85 ? 'Try 4-7-8 breathing for 2 minutes to calm your pulse.' : 'Cardio baseline looks super steady!'}`,
-                    `Reading <strong>${bpm} BPM</strong> with <strong>${spo2Val}% SpO2</strong> from your watch. ${bpm >= 85 ? 'Unclench your jaw, drop your shoulders, and sip some cold water.' : 'Both numbers are right where they should be.'}`
+                    `Your live Heart Rate is <strong>${bpm} BPM</strong> (${hrStatus}) and Blood Oxygen is <strong>${spo2Val}%</strong>${spo2Warn}. ${bpm >= hrBaselineMax || spo2Val < minSpo2 ? 'Try 4-7-8 breathing for 2 minutes to calm your pulse.' : 'Cardio baseline looks super steady!'}`,
+                    `Reading <strong>${bpm} BPM</strong> with <strong>${spo2Val}% SpO2</strong>${spo2Warn} from your watch. ${bpm >= hrBaselineMax || spo2Val < minSpo2 ? 'Unclench your jaw, drop your shoulders, and sip some cold water.' : 'Both numbers are right where they should be.'}`
                 ]);
             }
 
             if (intent === 'workload') {
-                if (activeTasks > 5 || weeklyOvertime >= 8) {
+                if (activeTasks > 5 || weeklyOvertime >= maxOvertime) {
                     return pickFresh('work_heavy', [
-                        `You've got <strong>${activeTasks} active task(s)</strong> and <strong>+${weeklyOvertime.toFixed(1)}h</strong> overtime this week. Pick the easiest 1–2 items to close with <strong>✓ Mark Done</strong> below for a quick mental win.`,
-                        `Workload is running hot (<strong>${activeTasks} active</strong>, <strong>+${weeklyOvertime.toFixed(1)}h OT</strong>). Focus on one task for 25 minutes, then take a 5-minute break — or flag a blocker ticket to your manager.`
+                        `You've got <strong>${activeTasks} active task(s)</strong> and <strong>+${weeklyOvertime.toFixed(1)}h</strong> overtime this week (HR cap: ${maxOtLabel}h). Pick the easiest 1–2 items to close with <strong>✓ Mark Done</strong> below for a quick mental win.`,
+                        `Workload is running hot (<strong>${activeTasks} active</strong>, <strong>+${weeklyOvertime.toFixed(1)}h / ${maxOtLabel}h OT</strong>). Focus on one task for 25 minutes, then take a 5-minute break — or flag a blocker ticket to your manager.`
                     ]);
                 }
                 return pickFresh('work_ok', [
                     `Your workload looks clean: <strong>${activeTasks} active task(s)</strong> and <strong>+${weeklyOvertime.toFixed(1)}h</strong> weekly overtime. Great time to knock out your most important task without rushing.`,
-                    `Nice balance right now — only <strong>${activeTasks} active task(s)</strong> and well under the 8h overtime cap (<strong>+${weeklyOvertime.toFixed(1)}h</strong>).`
+                    `Nice balance right now — only <strong>${activeTasks} active task(s)</strong> and well under the ${maxOtLabel}h overtime cap (<strong>+${weeklyOvertime.toFixed(1)}h</strong>).`
                 ]);
             }
 
@@ -1052,8 +1110,159 @@
             ]);
         }
 
-        function appendAuraMessage(userText, intent) {
+        function formatAuraMarkdown(rawText) {
+            const safe = escapeHtml(rawText);
+            return safe
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/^\s*[-*]\s+(.+)$/gm, '&bull; $1')
+                .replace(/\n{2,}/g, '<br><br>')
+                .replace(/\n/g, '<br>');
+        }
+
+        const auraTopicMeta = {
+            okay: {
+                label: '✅ Status Check',
+                pattern: /\b(am i ok(ay)?|how am i|doing ok(ay)?|doing good|status|health check|summary|alright)\b/
+            },
+            sleep: {
+                label: '🌙 Sleep',
+                pattern: /\b(sleep(y|ing)?|nap(s|ping)?|insomnia|bed(time)?|rest(ing|ed)?|tired|fatigue(d)?|drowsy)\b/
+            },
+            burnout: {
+                label: '⚠️ Burnout Risk',
+                pattern: /\b(burnout|score|risk|tier|why is my)\b/
+            },
+            hr: {
+                label: '❤️ Vitals',
+                pattern: /\b(heart(\s*rate)?|bpm|pulse|spo2|oxygen|cardio|hr|vitals?)\b/
+            },
+            workload: {
+                label: '📋 Workload',
+                pattern: /\b(tasks?|work(load)?|overtime|ot|busy|overload(ed)?|queue|deadlines?)\b/
+            },
+            stress: {
+                label: '🧠 Stress',
+                pattern: /\b(stress(ed|ful)?|anxious|anxiety|calm|breath(e|ing)?|relax(ing)?|overwhelm(ed|ing)?|pressure|panic)\b/
+            },
+            hydration: {
+                label: '💧 Hydration',
+                pattern: /\b(water|hydrat\w*|dehydrat\w*|coffee|caffeine|tea|drink(ing)?|thirsty|fluids?)\b/
+            },
+            break: {
+                label: '🧘 Recharge',
+                pattern: /\b(break|game|bored|stretch(ing)?|walk(ing)?|focus|distract(ed)?|stuck|recharge)\b/
+            }
+        };
+
+        const auraCompoundRules = [{
+                pattern: /\b(exhausted|drained|burn(ed|t)?\s*out)\b/,
+                binds: ['sleep', 'stress', 'hydration']
+            },
+            {
+                pattern: /\b(headache|migraine|dizzy|lightheaded)\b/,
+                binds: ['hydration', 'hr', 'break']
+            },
+            {
+                pattern: /\b(overwork(ed|ing)?|swamped)\b/,
+                binds: ['workload', 'stress', 'break']
+            }
+        ];
+
+        function detectAuraIntents(text) {
+            const q = text.toLowerCase();
+            const hits = [];
+            const seen = new Set();
+
+            Object.entries(auraTopicMeta).forEach(([key, cfg]) => {
+                const match = cfg.pattern.exec(q);
+                if (match) {
+                    hits.push({
+                        key,
+                        index: match.index
+                    });
+                    seen.add(key);
+                }
+            });
+
+            auraCompoundRules.forEach((rule) => {
+                const match = rule.pattern.exec(q);
+                if (match) {
+                    rule.binds.forEach((boundKey, offset) => {
+                        if (!seen.has(boundKey)) {
+                            hits.push({
+                                key: boundKey,
+                                index: match.index + offset * 0.01
+                            });
+                            seen.add(boundKey);
+                        }
+                    });
+                }
+            });
+
+            if (hits.length > 0) {
+                hits.sort((a, b) => a.index - b.index);
+                return hits.map((h) => h.key);
+            }
+
+            if (/\b(thanks?|thx|ty|appreciate|nice|cool)\b/.test(q)) return ['thanks'];
+            if (/\b(hi|hello|hey|yo|morning|afternoon|evening|sup)\b/.test(q)) return ['greeting'];
+            return ['summary'];
+        }
+
+        function buildCombinedAuraReply(intents) {
+            const list = Array.isArray(intents) ? intents : [intents];
+            if (list.length <= 1) {
+                return buildAuraReply(list[0] || 'summary');
+            }
+
+            const pillsHtml = list
+                .map((key) => {
+                    const label = auraTopicMeta[key]?.label || key;
+                    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">${label}</span>`;
+                })
+                .join(' ');
+
+            const sectionsHtml = list
+                .map((key, idx) => {
+                    const label = auraTopicMeta[key]?.label || key;
+                    const divider = idx > 0 ? 'pt-2.5 border-t border-slate-200/80' : '';
+                    return `
+                        <div class="${divider}">
+                            <div class="text-[11px] font-extrabold text-indigo-700 mb-0.5">${label}</div>
+                            <div>${buildAuraReply(key)}</div>
+                        </div>
+                    `;
+                })
+                .join('');
+
+            return `
+                <div class="space-y-2.5">
+                    <div class="flex flex-wrap items-center gap-1 pb-1.5 border-b border-slate-200/80">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Combined (${list.length}):</span>
+                        ${pillsHtml}
+                    </div>
+                    ${sectionsHtml}
+                </div>
+            `;
+        }
+
+        function setAuraModeBadge(isLiveGroq) {
+            const badge = document.getElementById('aura-engine-badge');
+            if (!badge) return;
+            if (isLiveGroq) {
+                badge.textContent = '✨ Groq Live AI';
+                badge.className =
+                    'px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+            } else {
+                badge.textContent = '⚡ Offline Multi-Topic';
+                badge.className =
+                    'px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
+            }
+        }
+
+        async function appendAuraMessage(userText, fallbackIntents) {
             const container = document.getElementById('chat-container');
+            const sendBtn = document.getElementById('aura-send-btn');
 
             container.insertAdjacentHTML('beforeend', `
                 <div class="flex gap-2.5 items-start flex-row-reverse">
@@ -1069,26 +1278,76 @@
                 <div id="${typingId}" class="flex gap-2.5 items-start">
                     <div class="w-7 h-7 bg-indigo-100 text-indigo-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0">✨</div>
                     <div class="bg-white px-3.5 py-2 rounded-2xl rounded-tl-none shadow-sm border border-slate-200/80 text-xs text-slate-400 italic">
-                        Aura is checking your live data...
+                        Aura is analyzing your live vitals...
                     </div>
                 </div>
             `);
             container.scrollTop = container.scrollHeight;
+            if (sendBtn) sendBtn.disabled = true;
 
-            setTimeout(() => {
-                const typingEl = document.getElementById(typingId);
-                if (typingEl) typingEl.remove();
+            let replyHtml = null;
 
-                container.insertAdjacentHTML('beforeend', `
-                    <div class="flex gap-2.5 items-start">
-                        <div class="w-7 h-7 bg-indigo-100 text-indigo-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0">✨</div>
-                        <div class="bg-white px-3.5 py-2.5 rounded-2xl rounded-tl-none shadow-sm border border-slate-200/80 text-xs text-slate-700 leading-relaxed max-w-[85%]">
-                            ${buildAuraReply(intent)}
-                        </div>
+            try {
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
+                    @json(csrf_token());
+                const res = await fetch(@json(route('employee.aura.chat')), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrf
+                    },
+                    body: JSON.stringify({
+                        message: userText,
+                        vitals: {
+                            bpm: auraState.bpm,
+                            spo2: auraState.spo2,
+                            stress: auraState.stress,
+                            sleepHrs: auraState.sleepHrs,
+                            aiScore: auraState.aiScore,
+                            aiTier: auraState.aiTier,
+                            aiSummary: auraState.aiSummary,
+                            weeklyOvertime: auraState.weeklyOvertime,
+                            activeTasks: auraState.activeTasks,
+                            thresholds: {
+                                maxOvertime: auraState.maxOvertime,
+                                minSpo2: auraState.minSpo2,
+                                maxHr: auraState.maxHr
+                            }
+                        }
+                    })
+                });
+
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.ok && data.reply) {
+                        replyHtml = formatAuraMarkdown(data.reply);
+                        setAuraModeBadge(true);
+                    }
+                }
+            } catch (err) {
+                // Network offline — silently fall through to local multi-keyword engine
+            }
+
+            if (!replyHtml) {
+                const intents = fallbackIntents || detectAuraIntents(userText);
+                replyHtml = buildCombinedAuraReply(intents);
+                setAuraModeBadge(false);
+            }
+
+            const typingEl = document.getElementById(typingId);
+            if (typingEl) typingEl.remove();
+
+            container.insertAdjacentHTML('beforeend', `
+                <div class="flex gap-2.5 items-start">
+                    <div class="w-7 h-7 bg-indigo-100 text-indigo-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0">✨</div>
+                    <div class="bg-white px-3.5 py-2.5 rounded-2xl rounded-tl-none shadow-sm border border-slate-200/80 text-xs text-slate-700 leading-relaxed max-w-[88%]">
+                        ${replyHtml}
                     </div>
-                `);
-                container.scrollTop = container.scrollHeight;
-            }, 400);
+                </div>
+            `);
+            container.scrollTop = container.scrollHeight;
+            if (sendBtn) sendBtn.disabled = false;
         }
 
         function askAura(topic) {
@@ -1098,7 +1357,7 @@
                 hr: 'Are my heart rate & SpO2 normal?',
                 workload: 'How should I manage my active tasks?'
             };
-            appendAuraMessage(labels[topic] || 'Am I doing okay today?', topic);
+            appendAuraMessage(labels[topic] || 'Am I doing okay today?', [topic]);
         }
 
         function handleAuraInput(e) {
@@ -1108,21 +1367,7 @@
             if (!text) return;
             input.value = '';
 
-            const q = text.toLowerCase();
-            let intent = 'summary';
-            if (/(am i ok|am i okay|how am i|doing ok|doing good|status|health check|summary|alright)/.test(q)) intent =
-                'okay';
-            else if (/(sleep|tired|sleepy|nap|insomnia|bed|rest|fatigue|exhausted)/.test(q)) intent = 'sleep';
-            else if (/(burnout|score|risk|tier|why is my)/.test(q)) intent = 'burnout';
-            else if (/(heart|bpm|pulse|spo2|oxygen|cardio)/.test(q)) intent = 'hr';
-            else if (/(task|work|overtime|ot|busy|load|queue|deadline)/.test(q)) intent = 'workload';
-            else if (/(stress|anxious|calm|breathe|relax|overwhelm|pressure|panic)/.test(q)) intent = 'stress';
-            else if (/(water|hydrate|coffee|caffeine|tea|drink|thirsty)/.test(q)) intent = 'hydration';
-            else if (/(break|game|bored|stretch|walk|focus|distract|stuck)/.test(q)) intent = 'break';
-            else if (/(thank|thx|ty|appreciate|nice|cool)/.test(q)) intent = 'thanks';
-            else if (/^(hi|hello|hey|yo|morning|evening|sup)\b/.test(q)) intent = 'greeting';
-
-            appendAuraMessage(text, intent);
+            appendAuraMessage(text, detectAuraIntents(text));
         }
 
         function resetAuraChat() {
@@ -1205,7 +1450,7 @@
             empSetTaskMode('all');
         }
 
-        // Live Smartwatch Telemetry Auto-Sync (Polls every 3 seconds)
+        // Live Smartwatch Telemetry Auto-Sync (Polls every 3 seconds + applies HR thresholds)
         async function syncLatestBiometrics() {
             try {
                 const res = await fetch('/api/biometrics/latest?user_id={{ Auth::id() }}');
@@ -1225,10 +1470,70 @@
                     Number((data.sleep_minutes / 60).toFixed(1)) :
                     null;
 
-                document.getElementById('live-bpm').innerText = bpm;
-                document.getElementById('live-spo2').innerText = spo2;
-                document.getElementById('live-stress').innerText = stress !== null ? stress : '--';
-                document.getElementById('live-sleep').innerText = sleepHrs !== null ? sleepHrs.toFixed(1) : '--';
+                const bpmEl = document.getElementById('live-bpm');
+                const hrNote = document.getElementById('live-hr-note');
+                const spo2El = document.getElementById('live-spo2');
+                const spo2Note = document.getElementById('live-spo2-note');
+                const stressEl = document.getElementById('live-stress');
+                const stressNote = document.getElementById('live-stress-note');
+                const sleepEl = document.getElementById('live-sleep');
+                const sleepNote = document.getElementById('live-sleep-note');
+
+                if (bpmEl) {
+                    bpmEl.innerText = bpm;
+                    bpmEl.className = bpm >= auraState.maxHr ?
+                        'text-3xl font-black text-rose-600 tracking-tight' :
+                        (bpm >= auraState.hrBaselineMax ?
+                            'text-3xl font-black text-amber-600 tracking-tight' :
+                            'text-3xl font-black text-slate-800 tracking-tight');
+                }
+                if (hrNote) {
+                    if (bpm >= auraState.maxHr) {
+                        hrNote.innerText = `Elevated — exceeds HR alert threshold (≥ ${auraState.maxHr} BPM)`;
+                        hrNote.className = 'text-xs text-rose-600 font-semibold leading-relaxed';
+                    } else if (bpm >= auraState.hrBaselineMax) {
+                        hrNote.innerText = `Slightly elevated (Alert threshold: ≥ ${auraState.maxHr} BPM)`;
+                        hrNote.className = 'text-xs text-amber-600 font-semibold leading-relaxed';
+                    } else {
+                        hrNote.innerText = `Healthy baseline (HR alert threshold: ≥ ${auraState.maxHr} BPM)`;
+                        hrNote.className = 'text-xs text-slate-500 leading-relaxed';
+                    }
+                }
+
+                if (spo2El) {
+                    spo2El.innerText = spo2;
+                    spo2El.className = spo2 < auraState.minSpo2 ?
+                        'text-3xl font-black text-rose-600 tracking-tight' :
+                        'text-3xl font-black text-slate-800 tracking-tight';
+                }
+                if (spo2Note) {
+                    if (spo2 < auraState.minSpo2) {
+                        spo2Note.innerText = `Below HR minimum target (< ${auraState.minSpo2}%)`;
+                        spo2Note.className = 'text-xs text-rose-600 font-semibold leading-relaxed';
+                    } else {
+                        spo2Note.innerText = `Healthy saturation target (${auraState.minSpo2}%–100%)`;
+                        spo2Note.className = 'text-xs text-slate-500 leading-relaxed';
+                    }
+                }
+
+                if (stressEl) stressEl.innerText = stress !== null ? stress : '--';
+                if (stressNote) {
+                    if (stress === null) {
+                        stressNote.innerText = 'Relaxed (1–39) • Moderate (40–69) • High (70+)';
+                        stressNote.className = 'text-xs text-slate-500 leading-relaxed';
+                    } else if (stress >= 70) {
+                        stressNote.innerText = 'High stress zone (70+) — recharge break advised';
+                        stressNote.className = 'text-xs text-rose-600 font-semibold leading-relaxed';
+                    } else if (stress >= 40) {
+                        stressNote.innerText = 'Moderate stress zone (40–69)';
+                        stressNote.className = 'text-xs text-amber-600 font-semibold leading-relaxed';
+                    } else {
+                        stressNote.innerText = 'Relaxed (1–39) • Moderate (40–69) • High (70+)';
+                        stressNote.className = 'text-xs text-emerald-600 font-semibold leading-relaxed';
+                    }
+                }
+
+                if (sleepEl) sleepEl.innerText = sleepHrs !== null ? sleepHrs.toFixed(1) : '--';
 
                 if (data.sync_timestamp) {
                     const parsedDate = new Date(data.sync_timestamp.replace(' ', 'T'));
@@ -1243,19 +1548,19 @@
                     document.getElementById('live-last-sync').innerText = 'Last synced: ' + formattedTime;
                 }
 
-                const sleepNote = document.getElementById('live-sleep-note');
-                if (sleepHrs === null) {
-                    sleepNote.innerText = 'Not logged yet — enter sleep hours below';
-                    sleepNote.className = 'text-xs text-slate-400 font-medium leading-relaxed';
-                } else if (sleepHrs >= 7.0) {
-                    sleepNote.innerText = 'Target met (≥ 7.0 hrs)';
-                    sleepNote.className = 'text-xs text-emerald-600 font-semibold leading-relaxed';
-                } else {
-                    sleepNote.innerText = 'Sleep deficit (< 7.0 hrs)';
-                    sleepNote.className = 'text-xs text-amber-600 font-semibold leading-relaxed';
+                if (sleepNote) {
+                    if (sleepHrs === null) {
+                        sleepNote.innerText = 'Not logged yet — enter sleep hours below';
+                        sleepNote.className = 'text-xs text-slate-400 font-medium leading-relaxed';
+                    } else if (sleepHrs >= 7.0) {
+                        sleepNote.innerText = 'Target met (≥ 7.0 hrs)';
+                        sleepNote.className = 'text-xs text-emerald-600 font-semibold leading-relaxed';
+                    } else {
+                        sleepNote.innerText = 'Sleep deficit (< 7.0 hrs)';
+                        sleepNote.className = 'text-xs text-amber-600 font-semibold leading-relaxed';
+                    }
                 }
 
-                // Sync live values into Aura's state & refresh Daily Briefing
                 auraState.bpm = bpm;
                 auraState.spo2 = spo2;
                 auraState.stress = stress;

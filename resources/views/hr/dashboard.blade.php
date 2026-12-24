@@ -7,7 +7,7 @@
                     Executive HR &amp; Governance
                 </span>
                 <h2 class="text-3xl font-black text-slate-900 tracking-tight">
-                    Organization Health &amp; Wearable Provisioning
+                    Organization Health &amp; Policy Governance
                 </h2>
             </div>
             <div class="flex items-center">
@@ -28,6 +28,11 @@
                 json_decode(file_get_contents($thresholdFile), true) ?? [],
             )
             : ['max_overtime' => 8, 'min_spo2' => 95, 'max_hr' => 95];
+
+        $maxOvertime = (float) ($thresholds['max_overtime'] ?? 8);
+        $minSpo2 = (int) ($thresholds['min_spo2'] ?? 95);
+        $maxHr = (int) ($thresholds['max_hr'] ?? 95);
+        $maxOtLabel = rtrim(rtrim(number_format($maxOvertime, 1, '.', ''), '0'), '.');
 
         $thresholdUpdatedAt = file_exists($thresholdFile)
             ? \Carbon\Carbon::createFromTimestamp(filemtime($thresholdFile), 'Asia/Kuala_Lumpur')->format(
@@ -59,18 +64,38 @@
                 \DB::raw('AVG(biometric_logs.sleep_minutes) / 60 as avg_sleep'),
             )
             ->groupBy('users.id', 'users.name', 'users.email')
+            ->orderBy('users.name')
             ->get();
 
+        // Weekly Overtime scoped from Monday 12:00 AM (Asia/Kuala_Lumpur) — matches Employee & Manager portals
+        $weekStart = \Illuminate\Support\Carbon::now('Asia/Kuala_Lumpur')->startOfWeek(
+            \Illuminate\Support\Carbon::MONDAY,
+        );
+
         $overtimeByUser = \DB::table('task_logs')
+            ->where('log_date', '>=', $weekStart->toDateString())
             ->select('user_id', \DB::raw('SUM(overtime_hours) as total_ot'))
             ->groupBy('user_id')
             ->pluck('total_ot', 'user_id');
+
+        $activeTasksByUser = \DB::table('task_logs')
+            ->whereIn('status', ['in_progress', 'pending'])
+            ->select('user_id', \DB::raw('COUNT(*) as active_count'))
+            ->groupBy('user_id')
+            ->pluck('active_count', 'user_id');
+
+        $openTicketsByUser = \DB::table('issue_tickets')
+            ->where('status', 'open')
+            ->select('user_id', \DB::raw('COUNT(*) as open_count'))
+            ->groupBy('user_id')
+            ->pluck('open_count', 'user_id');
 
         $low = $med = $high = 0;
         $pairedCount = 0;
         $totalOrgOvertime = 0;
         $selectedUserTier = null;
         $selectedUserAiScore = null;
+        $staffGovernance = [];
 
         foreach ($perUser as $u) {
             if ($u->log_count > 0) {
@@ -85,22 +110,21 @@
                 $aiTierLower = strtolower($aiEmp['tier']);
                 $tier = $aiTierLower === 'moderate' ? 'med' : $aiTierLower;
             } else {
-                // Fallback only if $aiBriefing is unavailable
                 $tier = 'low';
                 if (
-                    ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr']) ||
-                    ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2'] - 3) ||
+                    ($u->avg_hr !== null && $u->avg_hr >= $maxHr) ||
+                    ($u->avg_spo2 !== null && $u->avg_spo2 < $minSpo2 - 3) ||
                     ($u->avg_stress !== null && $u->avg_stress >= 70) ||
                     ($u->avg_sleep !== null && $u->avg_sleep < 5.0) ||
-                    $userOt > $thresholds['max_overtime']
+                    $userOt >= $maxOvertime
                 ) {
                     $tier = 'high';
                 } elseif (
-                    ($u->avg_hr !== null && $u->avg_hr >= $thresholds['max_hr'] - 10) ||
-                    ($u->avg_spo2 !== null && $u->avg_spo2 < $thresholds['min_spo2']) ||
+                    ($u->avg_hr !== null && $u->avg_hr >= $maxHr - 10) ||
+                    ($u->avg_spo2 !== null && $u->avg_spo2 < $minSpo2) ||
                     ($u->avg_stress !== null && $u->avg_stress >= 40) ||
                     ($u->avg_sleep !== null && $u->avg_sleep < 7.0) ||
-                    $userOt > $thresholds['max_overtime'] / 2
+                    $userOt >= $maxOvertime / 2
                 ) {
                     $tier = 'med';
                 }
@@ -118,6 +142,30 @@
                 $selectedUserTier = $tier;
                 $selectedUserAiScore = $aiEmp['score'] ?? null;
             }
+
+            // Whole-number days since last sync (fixes Carbon 3 floating-point decimals)
+            $daysSinceSync = $u->last_sync
+                ? (int) floor(
+                    \Carbon\Carbon::parse($u->last_sync, 'Asia/Kuala_Lumpur')->diffInDays(
+                        now('Asia/Kuala_Lumpur'),
+                        true,
+                    ),
+                )
+                : null;
+
+            $staffGovernance[] = [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'log_count' => (int) $u->log_count,
+                'last_sync' => $u->last_sync,
+                'days_since_sync' => $daysSinceSync,
+                'weekly_ot' => $userOt,
+                'active_tasks' => (int) ($activeTasksByUser[$u->id] ?? 0),
+                'open_tickets' => (int) ($openTicketsByUser[$u->id] ?? 0),
+                'tier' => $tier,
+                'ai_score' => $aiEmp['score'] ?? null,
+            ];
         }
 
         $avgOvertimeOrg = count($perUser) > 0 ? round($totalOrgOvertime / count($perUser), 1) : 0;
@@ -148,7 +196,7 @@
         $stressData = $logs->pluck('avg_stress')->map(fn($v) => $v !== null ? (float) $v : null)->values()->all();
         $sleepData = $logs->pluck('avg_sleep')->map(fn($v) => $v !== null ? (float) $v : null)->values()->all();
 
-        // 5. Filtered Workload & Overtime Breakdown (task_logs)
+        // 5. Filtered Historical Workload & Overtime Breakdown (task_logs)
         $taskQuery = \DB::table('task_logs')->select(
             'log_date',
             \DB::raw('ROUND(SUM(hours_spent), 1) as std_hours'),
@@ -207,7 +255,6 @@
             }
         }
 
-        // Exact inverse of Burnout Tiers: Low (0-39) => 61-100, Mod (40-69) => 31-60, High (70-100) => 0-30
         $ringRadius = 26;
         $ringCircumference = round(2 * pi() * $ringRadius, 2);
         $ringOffset = round($ringCircumference * (1 - $orgHealthScore / 100), 2);
@@ -216,7 +263,7 @@
             $orgHealthScore >= 61 ? 'text-emerald-600' : ($orgHealthScore >= 31 ? 'text-amber-600' : 'text-rose-600');
         $healthStatusLabel = $orgHealthScore >= 61 ? 'Healthy' : ($orgHealthScore >= 31 ? 'Moderate' : 'At Risk');
 
-        // Period-over-period biometric trend comparison (recent half vs earlier half of logged days)
+        // Period-over-period biometric trend comparison
         $hrDelta = $sleepDelta = $stressDelta = null;
         if ($logs->count() >= 2) {
             $mid = (int) floor($logs->count() / 2);
@@ -245,6 +292,7 @@
         }
 
         $defaultPdfFilename = 'HR_Health_Report_' . trim(preg_replace('/[^a-z0-9]+/i', '_', $scopeLabel), '_') . '.pdf';
+        $pdfAlertLine = "Organization Alert: {$high} employee(s) currently in High Risk (Tier 3) | Rules: HR >= {$maxHr} BPM, SpO2 < {$minSpo2}%, Weekly OT >= {$maxOtLabel} hrs";
     @endphp
 
     <div class="py-12 bg-slate-100/70 min-h-screen">
@@ -287,36 +335,39 @@
                     </p>
                 </div>
 
-                <!-- Avg Overtime (Dynamic from task_logs) -->
+                <!-- Avg Weekly Overtime (Resets Monday 12:00 AM MYT) -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
                         class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider pb-2">
-                        <span>Avg Overtime / Member</span>
+                        <span>Avg Weekly Overtime</span>
                         <span class="text-base text-amber-500">⏱️</span>
                     </div>
                     <div class="my-2 flex items-baseline gap-2">
                         <span
-                            class="text-3xl font-black text-amber-600 tracking-tight">{{ number_format($avgOvertimeOrg, 1) }}</span>
+                            class="text-3xl font-black {{ $avgOvertimeOrg >= $maxOvertime ? 'text-rose-600' : 'text-amber-600' }} tracking-tight">
+                            +{{ number_format($avgOvertimeOrg, 1) }}
+                        </span>
                         <span class="text-xs font-bold text-slate-400 uppercase">Hours</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">Limit threshold: {{ $thresholds['max_overtime'] }}
-                        hrs</p>
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        Cap: {{ $maxOtLabel }} hrs &bull; Resets Mon 12:00 AM
+                    </p>
                 </div>
 
-                <!-- Registered Watches (Dynamic from biometric_logs) -->
+                <!-- Synced Telemetry Coverage -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
                         class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider pb-2">
-                        <span>Paired Smartwatches</span>
+                        <span>Wearable Telemetry</span>
                         <span class="text-base text-indigo-500">⌚</span>
                     </div>
                     <div class="my-2 flex items-baseline gap-2">
                         <span class="text-3xl font-black text-indigo-600 tracking-tight">{{ $pairedCount }}</span>
-                        <span class="text-xs font-bold text-slate-400 uppercase">Active Sync</span>
+                        <span class="text-xs font-bold text-slate-400 uppercase">/ {{ count($perUser) }} Synced</span>
                     </div>
-                    <p class="text-xs text-emerald-600 font-semibold leading-relaxed">1 Device per User Policy</p>
+                    <p class="text-xs text-emerald-600 font-semibold leading-relaxed">Health Connect Webhook Active</p>
                 </div>
 
             </div>
@@ -363,7 +414,7 @@
             @endif
 
             <!-- 2. HR Analytics Filter Bar & Deep-Dive Charts -->
-            <div class="space-y-6">
+            <div id="hr-analytics-section" class="space-y-6 scroll-mt-6">
                 <!-- Employee Filter Bar -->
                 <div
                     class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -419,7 +470,6 @@
 
                 <!-- Chart Row 1: Biometrics -->
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <!-- Heart Rate & SpO2 Trends -->
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 class="text-sm font-extrabold text-slate-800 mb-1">Heart Rate &amp; SpO2 Trends</h3>
                         <p class="text-xs text-slate-500 mb-4">Live watch telemetry averages &mdash;
@@ -427,7 +477,6 @@
                         <canvas id="trendChart" height="220"></canvas>
                     </div>
 
-                    <!-- Sleep Recovery & Watch Stress Trends -->
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 class="text-sm font-extrabold text-slate-800 mb-1">Sleep Recovery vs. Watch Stress Index
                         </h3>
@@ -439,14 +488,13 @@
 
                 <!-- Chart Row 2: Workload & Wellbeing -->
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <!-- Workload & Overtime Breakdown -->
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 class="text-sm font-extrabold text-slate-800 mb-1">Workload &amp; Overtime Breakdown</h3>
-                        <p class="text-xs text-slate-500 mb-4">Standard vs. overtime hours logged in task_logs</p>
+                        <p class="text-xs text-slate-500 mb-4">Historical standard vs. overtime hours logged in
+                            task_logs</p>
                         <canvas id="workloadChart" height="220"></canvas>
                     </div>
 
-                    <!-- Subjective Wellbeing Radar -->
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 class="text-sm font-extrabold text-slate-800 mb-1">Subjective Wellbeing Profile (1&ndash;5
                             Scale)</h3>
@@ -460,7 +508,6 @@
 
                 <!-- Chart Row 3: Org Risk Distribution + Export Panel -->
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-                    <!-- Risk Distribution -->
                     <div
                         class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between">
                         <div>
@@ -480,7 +527,6 @@
                     <div
                         class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 flex flex-col justify-between space-y-5">
                         <div class="space-y-4">
-                            <!-- Card Header -->
                             <div class="flex items-center gap-3">
                                 <span class="text-3xl">📊</span>
                                 <div>
@@ -491,20 +537,18 @@
                                 </div>
                             </div>
 
-                            <!-- Active Alert Banner -->
                             <div
                                 class="p-4 rounded-xl {{ $high > 0 ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200' }}">
                                 <p class="text-xs font-bold {{ $high > 0 ? 'text-rose-700' : 'text-emerald-700' }}">
                                     {{ $high > 0 ? "⚠️ {$high} employee(s) currently exceed High Risk (Tier 3) thresholds." : '✅ Zero employees currently in High Risk (Tier 3).' }}
                                 </p>
                                 <p class="text-[11px] text-slate-500 mt-1">
-                                    Active Rules: HR &ge; {{ $thresholds['max_hr'] }} BPM &bull; SpO2 &lt;
-                                    {{ $thresholds['min_spo2'] }}% &bull; Overtime &gt;
-                                    {{ $thresholds['max_overtime'] }} hrs
+                                    Active Rules: HR &ge; {{ $maxHr }} BPM &bull; SpO2 &lt;
+                                    {{ $minSpo2 }}% &bull; Weekly OT &ge;
+                                    {{ $maxOtLabel }} hrs
                                 </p>
                             </div>
 
-                            <!-- What's Included + Metadata Pills -->
                             <div class="space-y-3 pt-1">
                                 <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                     📋 What's Included in the Report
@@ -552,7 +596,6 @@
                                 </div>
 
                                 <div class="flex items-center justify-between gap-6">
-                                    <!-- Properly Centered SVG Circular Gauge -->
                                     <div class="flex items-center gap-3">
                                         <div class="relative w-16 h-16 flex items-center justify-center shrink-0">
                                             <svg class="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
@@ -575,7 +618,6 @@
                                         </div>
                                     </div>
 
-                                    <!-- Live Period Trend Deltas -->
                                     <div class="flex-1 max-w-[210px] space-y-1.5 text-xs">
                                         <div class="flex items-center justify-between">
                                             <span class="text-slate-500">Avg Heart Rate</span>
@@ -614,7 +656,7 @@
                                 </div>
                             </div>
 
-                            <!-- Last Generated Report Card (Live-synced via localStorage on export) -->
+                            <!-- Last Generated Report Card -->
                             <div class="pt-4 border-t border-slate-100 space-y-2">
                                 <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                     📄 Last Generated Report
@@ -658,7 +700,6 @@
                             </div>
                         </div>
 
-                        <!-- Export Action Buttons -->
                         <div class="flex flex-col sm:flex-row items-center gap-3 pt-4 border-t border-slate-100">
                             <button type="button" onclick="exportPDF()"
                                 class="w-full sm:flex-1 py-3 px-5 bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white text-xs font-bold rounded-xl transition shadow-sm">
@@ -687,7 +728,7 @@
                                 Settings
                             </h3>
                             <p class="text-xs text-slate-500">Configure global criteria that immediately recalculate
-                                automated AI burnout scores across all portals.</p>
+                                automated AI burnout scores and update labels across all portals.</p>
                         </div>
                     </div>
                     <span
@@ -709,16 +750,17 @@
                         <div class="space-y-2">
                             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Max Weekly
                                 Overtime (Hrs)</label>
-                            <input type="number" step="0.5" name="max_overtime"
-                                value="{{ $thresholds['max_overtime'] }}" required
+                            <input type="number" step="0.5" min="1" max="40" name="max_overtime"
+                                value="{{ $maxOtLabel }}" required
                                 class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 bg-slate-50 transition">
-                            <span class="text-[11px] text-slate-400 font-medium block">Flags alert if employee exceeds
-                                this limit</span>
+                            <span class="text-[11px] text-slate-400 font-medium block">Flags alert if weekly overtime
+                                reaches this limit</span>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Minimum
                                 Healthy SpO2 (%)</label>
-                            <input type="number" name="min_spo2" value="{{ $thresholds['min_spo2'] }}" required
+                            <input type="number" min="80" max="100" name="min_spo2"
+                                value="{{ $minSpo2 }}" required
                                 class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 bg-slate-50 transition">
                             <span class="text-[11px] text-slate-400 font-medium block">Blood oxygen saturation baseline
                                 threshold</span>
@@ -726,7 +768,8 @@
                         <div class="space-y-2">
                             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Resting
                                 Heart Rate Alert (BPM)</label>
-                            <input type="number" name="max_hr" value="{{ $thresholds['max_hr'] }}" required
+                            <input type="number" min="60" max="180" name="max_hr"
+                                value="{{ $maxHr }}" required
                                 class="w-full text-sm rounded-xl border border-slate-200 px-4 py-3 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 bg-slate-50 transition">
                             <span class="text-[11px] text-slate-400 font-medium block">Elevated stress / fatigue
                                 threshold</span>
@@ -742,83 +785,155 @@
                 </form>
             </div>
 
-            <!-- 4. Smartwatch API Provisioning Section (Dynamic from users table) -->
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 space-y-6">
+            <!-- 4. Staff Compliance, Burnout & Wearable Telemetry Directory -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                 <div
-                    class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-6">
+                    class="p-8 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                     <div class="space-y-1">
-                        <h3 class="text-lg font-extrabold text-slate-800">User Smartwatch Health Connect Sync Tokens
-                        </h3>
-                        <p class="text-xs text-slate-500">Each employee is assigned one dedicated wearable sync key for
-                            their Xiaomi Smart Band 9 Active webhook pipeline.</p>
+                        <h3 class="text-lg font-extrabold text-slate-800">Staff Governance &amp; Wearable Telemetry
+                            Directory</h3>
+                        <p class="text-xs text-slate-500">Live compliance audit comparing weekly overtime limits, open
+                            tickets, AI burnout scores, and wearable sync freshness.</p>
                     </div>
-                    <span
-                        class="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
-                        {{ $pairedCount }} / {{ count($perUser) }} Paired
-                    </span>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span
+                            class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            POST /api/biometrics/ingest
+                        </span>
+                        <span
+                            class="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
+                            {{ $pairedCount }} / {{ count($perUser) }} Synced
+                        </span>
+                    </div>
                 </div>
 
-                <div class="space-y-4">
-                    @foreach ($perUser as $u)
-                        @php
-                            $isPaired = $u->log_count > 0;
-                            $syncKey =
-                                strtoupper(preg_replace('/[^A-Za-z0-9]/', '', explode(' ', $u->name)[0])) .
-                                '_BAND9_SYNC_' .
-                                str_pad($u->id, 4, '0', STR_PAD_LEFT);
-                        @endphp
-                        <div
-                            class="p-6 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-                            <div class="space-y-1.5">
-                                <div class="flex items-center gap-3 flex-wrap">
-                                    <h4 class="font-bold text-slate-900 text-sm">{{ $u->name }}</h4>
-                                    <span class="text-xs text-slate-500">({{ $u->email }})</span>
-                                    @if ($isPaired)
-                                        <span
-                                            class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                            ● Watch Paired (1/1)
-                                        </span>
-                                    @else
-                                        <span
-                                            class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                            ○ Awaiting First Sync
-                                        </span>
-                                    @endif
-                                </div>
-                                <p class="text-xs text-slate-500">
-                                    @if ($isPaired)
-                                        Hardware: Xiaomi Smart Band 9 Active &bull; {{ $u->log_count }} telemetry
-                                        log(s) synced
-                                        @if ($u->last_sync)
-                                            &bull; Last synced: <span
-                                                class="font-semibold text-slate-700">{{ \Carbon\Carbon::parse($u->last_sync)->format('M d, g:i A') }}</span>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm text-slate-600">
+                        <thead
+                            class="bg-slate-50/70 text-xs uppercase font-bold text-slate-500 tracking-wider border-b border-slate-100">
+                            <tr>
+                                <th class="px-6 py-4">Employee</th>
+                                <th class="px-6 py-4">Wearable Sync Health</th>
+                                <th class="px-6 py-4">Weekly OT Compliance</th>
+                                <th class="px-6 py-4">Workload &amp; Tickets</th>
+                                <th class="px-6 py-4">AI Burnout Tier</th>
+                                <th class="px-6 py-4 text-right">Drill-Down</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach ($staffGovernance as $emp)
+                                @php
+                                    $otExceeded = $emp['weekly_ot'] >= $maxOvertime;
+                                    $isSelected = $selectedUser && (int) $selectedUser->id === (int) $emp['id'];
+                                    $d = $emp['days_since_sync'];
+                                    $syncLabel =
+                                        $d === 0
+                                            ? 'Last sync: Today'
+                                            : ($d === 1
+                                                ? 'Last sync: 1 day ago'
+                                                : "Last sync: {$d} days ago");
+                                @endphp
+                                <tr class="hover:bg-slate-50/70 transition">
+                                    <td class="px-6 py-4">
+                                        <p class="font-bold text-slate-800 text-sm">{{ $emp['name'] }}</p>
+                                        <p class="text-xs text-slate-400">{{ $emp['email'] }}</p>
+                                    </td>
+
+                                    <td class="px-6 py-4">
+                                        @if ($emp['log_count'] > 0 && $d !== null)
+                                            <div class="space-y-1">
+                                                <span
+                                                    class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border {{ $d <= 7 ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-amber-100 text-amber-800 border-amber-200' }}">
+                                                    ● {{ $syncLabel }}
+                                                </span>
+                                                <div class="text-[11px] text-slate-400">
+                                                    {{ $emp['log_count'] }}
+                                                    {{ $emp['log_count'] === 1 ? 'log' : 'logs' }} &bull;
+                                                    {{ $emp['last_sync'] ? \Carbon\Carbon::parse($emp['last_sync'])->format('M d, g:i A') : '--' }}
+                                                </div>
+                                            </div>
+                                        @else
+                                            <span
+                                                class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                                                ○ Awaiting First Sync
+                                            </span>
                                         @endif
-                                    @else
-                                        Hardware: Pending Health Connect Webhook sync
-                                    @endif
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <div class="bg-white px-4 py-2.5 rounded-xl border border-slate-200 shadow-sm">
-                                    <code
-                                        class="text-xs font-mono text-slate-700 font-bold select-all">{{ $syncKey }}</code>
-                                </div>
-                                <button type="button"
-                                    onclick="navigator.clipboard.writeText('{{ $syncKey }}'); alert('Copied Sync Key: {{ $syncKey }}')"
-                                    class="py-2.5 px-5 bg-slate-800 hover:bg-slate-900 active:scale-[0.99] text-white text-xs font-bold rounded-xl transition shadow-sm">
-                                    Copy Key
-                                </button>
-                            </div>
-                        </div>
-                    @endforeach
+                                    </td>
+
+                                    <td class="px-6 py-4">
+                                        <div
+                                            class="font-bold text-xs {{ $otExceeded ? 'text-rose-600' : 'text-slate-800' }}">
+                                            +{{ number_format($emp['weekly_ot'], 1) }}h /
+                                            {{ $maxOtLabel }}h cap
+                                        </div>
+                                        <span
+                                            class="text-[11px] font-semibold {{ $otExceeded ? 'text-rose-600' : 'text-emerald-600' }}">
+                                            {{ $otExceeded ? '⚠️ Exceeds HR Policy' : '✓ Within Policy' }}
+                                        </span>
+                                    </td>
+
+                                    <td class="px-6 py-4 text-xs">
+                                        <div class="font-semibold text-slate-700">
+                                            📋 {{ $emp['active_tasks'] }} active
+                                            {{ $emp['active_tasks'] === 1 ? 'task' : 'tasks' }}
+                                        </div>
+                                        <div
+                                            class="text-[11px] {{ $emp['open_tickets'] > 0 ? 'text-amber-600 font-bold' : 'text-slate-400' }}">
+                                            🚨 {{ $emp['open_tickets'] }} open
+                                            {{ $emp['open_tickets'] === 1 ? 'ticket' : 'tickets' }}
+                                        </div>
+                                    </td>
+
+                                    <td class="px-6 py-4">
+                                        @if ($emp['tier'] === 'high')
+                                            <span
+                                                class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                                High Risk
+                                            </span>
+                                        @elseif ($emp['tier'] === 'med')
+                                            <span
+                                                class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                                Moderate Risk
+                                            </span>
+                                        @else
+                                            <span
+                                                class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                Low Risk
+                                            </span>
+                                        @endif
+                                        @if ($emp['ai_score'] !== null)
+                                            <div class="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                                AI Score: {{ $emp['ai_score'] }}/100
+                                            </div>
+                                        @endif
+                                    </td>
+
+                                    <td class="px-6 py-4 text-right whitespace-nowrap">
+                                        @if ($isSelected)
+                                            <a href="{{ route('hr.dashboard') }}#hr-analytics-section"
+                                                class="inline-block py-2 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 transition">
+                                                Reset Scope
+                                            </a>
+                                        @else
+                                            <a href="{{ route('hr.dashboard', ['user_id' => $emp['id']]) }}#hr-analytics-section"
+                                                class="inline-block py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm transition">
+                                                Inspect Charts →
+                                            </a>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
             </div>
 
-            <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+            <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
             <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
             <script>
                 const scopeLabel = @json($scopeLabel);
+                const pdfAlertLine = @json($pdfAlertLine);
                 const days = @json($labels);
                 const heartRate = @json($hrData);
                 const spo2Avg = @json($spo2Data);
@@ -829,6 +944,9 @@
                 const otHours = @json($otHours);
                 const wellbeingData = @json($wellbeingData);
                 const riskData = @json($riskData);
+
+                const chartTickColor = '#94a3b8';
+                const chartGridColor = 'rgba(148, 163, 184, 0.16)';
 
                 // 1. Heart Rate & SpO2 Line Chart
                 const trendChart = new Chart(document.getElementById('trendChart'), {
@@ -856,24 +974,50 @@
                     },
                     options: {
                         responsive: true,
+                        plugins: {
+                            legend: {
+                                labels: {
+                                    color: chartTickColor
+                                }
+                            }
+                        },
                         scales: {
+                            x: {
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    color: chartGridColor
+                                }
+                            },
                             y: {
                                 position: 'left',
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    color: chartGridColor
+                                },
                                 title: {
                                     display: true,
-                                    text: 'BPM'
+                                    text: 'BPM',
+                                    color: chartTickColor
                                 }
                             },
                             y1: {
                                 position: 'right',
                                 min: 85,
                                 max: 100,
+                                ticks: {
+                                    color: chartTickColor
+                                },
                                 grid: {
                                     drawOnChartArea: false
                                 },
                                 title: {
                                     display: true,
-                                    text: 'SpO2 (%)'
+                                    text: 'SpO2 (%)',
+                                    color: chartTickColor
                                 }
                             }
                         }
@@ -906,26 +1050,52 @@
                     },
                     options: {
                         responsive: true,
+                        plugins: {
+                            legend: {
+                                labels: {
+                                    color: chartTickColor
+                                }
+                            }
+                        },
                         scales: {
+                            x: {
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    color: chartGridColor
+                                }
+                            },
                             y: {
                                 position: 'left',
                                 min: 0,
                                 max: 12,
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    color: chartGridColor
+                                },
                                 title: {
                                     display: true,
-                                    text: 'Sleep (Hrs)'
+                                    text: 'Sleep (Hrs)',
+                                    color: chartTickColor
                                 }
                             },
                             y1: {
                                 position: 'right',
                                 min: 0,
                                 max: 100,
+                                ticks: {
+                                    color: chartTickColor
+                                },
                                 grid: {
                                     drawOnChartArea: false
                                 },
                                 title: {
                                     display: true,
-                                    text: 'Stress (1-100)'
+                                    text: 'Stress (1-100)',
+                                    color: chartTickColor
                                 }
                             }
                         }
@@ -953,23 +1123,43 @@
                     },
                     options: {
                         responsive: true,
+                        plugins: {
+                            legend: {
+                                labels: {
+                                    color: chartTickColor
+                                }
+                            }
+                        },
                         scales: {
                             x: {
-                                stacked: true
+                                stacked: true,
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    display: false
+                                }
                             },
                             y: {
                                 stacked: true,
                                 beginAtZero: true,
+                                ticks: {
+                                    color: chartTickColor
+                                },
+                                grid: {
+                                    color: chartGridColor
+                                },
                                 title: {
                                     display: true,
-                                    text: 'Hours'
+                                    text: 'Hours',
+                                    color: chartTickColor
                                 }
                             }
                         }
                     }
                 });
 
-                // 4. Subjective Wellbeing Radar Chart
+                // 4. Subjective Wellbeing Radar Chart (No White Tick Squares)
                 const wellbeingChart = new Chart(document.getElementById('wellbeingChart'), {
                     type: 'radar',
                     data: {
@@ -988,8 +1178,26 @@
                             r: {
                                 min: 0,
                                 max: 5,
+                                grid: {
+                                    color: 'rgba(148, 163, 184, 0.22)'
+                                },
+                                angleLines: {
+                                    color: 'rgba(148, 163, 184, 0.22)'
+                                },
+                                pointLabels: {
+                                    color: chartTickColor,
+                                    font: {
+                                        size: 11,
+                                        weight: 'bold'
+                                    }
+                                },
                                 ticks: {
-                                    stepSize: 1
+                                    stepSize: 1,
+                                    showLabelBackdrop: false,
+                                    color: chartTickColor,
+                                    font: {
+                                        size: 10
+                                    }
                                 }
                             }
                         },
@@ -1015,19 +1223,20 @@
                         responsive: true,
                         plugins: {
                             legend: {
-                                position: 'bottom'
+                                position: 'bottom',
+                                labels: {
+                                    color: chartTickColor
+                                }
                             }
                         }
                     }
                 });
 
-                // Safe filename helper
                 function safeFileName(prefix, ext) {
                     const slug = scopeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
                     return `${prefix}_${slug}.${ext}`;
                 }
 
-                // Hydrate "Last Generated Report" card from localStorage
                 function renderLastReportCard() {
                     try {
                         const saved = JSON.parse(localStorage.getItem('sehtms_last_hr_pdf') || 'null');
@@ -1041,7 +1250,6 @@
                 }
                 renderLastReportCard();
 
-                // CSV Export (Includes HR, SpO2, Sleep, Stress)
                 function exportCSV() {
                     let csv = "Date,Avg Heart Rate (BPM),Avg SpO2 (%),Avg Sleep (Hrs),Avg Watch Stress (1-100)\n";
                     for (let i = 0; i < days.length; i++) {
@@ -1061,7 +1269,6 @@
                     window.URL.revokeObjectURL(url);
                 }
 
-                // Multi-Page PDF Export + Live Update of Last Generated Report Card
                 async function exportPDF() {
                     const {
                         jsPDF
@@ -1072,7 +1279,6 @@
                         format: 'a4'
                     });
 
-                    // Page 1: Biometrics
                     doc.setFontSize(18);
                     doc.setTextColor(30, 41, 59);
                     doc.text('SEHTMS - HR Health & Burnout Report', 15, 18);
@@ -1092,13 +1298,10 @@
                     doc.setDrawColor(225, 29, 72);
                     doc.setFillColor(255, 241, 242);
                     doc.rect(15, 120, 267, 22, 'FD');
-                    doc.setFontSize(11);
+                    doc.setFontSize(10.5);
                     doc.setTextColor(225, 29, 72);
-                    doc.text(
-                        'Organization Alert: {{ $high }} employee(s) currently in High Risk (Tier 3) based on active HR thresholds.',
-                        20, 133);
+                    doc.text(pdfAlertLine, 20, 133);
 
-                    // Page 2: Workload, Wellbeing & Risk Distribution
                     doc.addPage();
                     doc.setFontSize(15);
                     doc.setTextColor(30, 41, 59);

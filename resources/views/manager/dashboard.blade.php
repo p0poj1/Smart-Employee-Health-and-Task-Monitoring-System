@@ -30,6 +30,31 @@
     @php
         $ticketPk = \Illuminate\Support\Facades\Schema::hasColumn('issue_tickets', 'ticket_id') ? 'ticket_id' : 'id';
 
+        // Load Global HR Risk Thresholds (live-synced with HR Governance Portal)
+        $thresholdFile = storage_path('app/hr_thresholds.json');
+        $thresholds = file_exists($thresholdFile)
+            ? array_merge(
+                ['max_overtime' => 8, 'min_spo2' => 95, 'max_hr' => 95],
+                json_decode(file_get_contents($thresholdFile), true) ?? [],
+            )
+            : ['max_overtime' => 8, 'min_spo2' => 95, 'max_hr' => 95];
+
+        $maxOvertime = (float) ($thresholds['max_overtime'] ?? 8);
+        $minSpo2 = (int) ($thresholds['min_spo2'] ?? 95);
+        $maxHr = (int) ($thresholds['max_hr'] ?? 95);
+        $maxOtLabel = rtrim(rtrim(number_format($maxOvertime, 1, '.', ''), '0'), '.');
+
+        // Weekly Overtime window starting Monday 12:00 AM (Asia/Kuala_Lumpur) — synced with Employee & HR Dashboards
+        $weekStart = \Illuminate\Support\Carbon::now('Asia/Kuala_Lumpur')->startOfWeek(
+            \Illuminate\Support\Carbon::MONDAY,
+        );
+
+        $weeklyOvertimeByUser = \Illuminate\Support\Facades\DB::table('task_logs')
+            ->where('log_date', '>=', $weekStart->toDateString())
+            ->select('user_id', \Illuminate\Support\Facades\DB::raw('SUM(overtime_hours) as weekly_ot'))
+            ->groupBy('user_id')
+            ->pluck('weekly_ot', 'user_id');
+
         // Map Automated AI results by user_id so cards and table match the AI Triage banner
         $aiByUser = collect($teamAi ?? [])->keyBy('user_id');
 
@@ -45,6 +70,10 @@
 
         $members = [];
         $highRiskCount = 0;
+        $modRiskCount = 0;
+        $lowRiskCount = 0;
+        $highOtCount = 0;
+        $staffWithTicketsCount = 0;
         $totalOvertime = 0;
 
         foreach ($users as $u) {
@@ -56,9 +85,16 @@
                 ->orderByDesc('updated_at')
                 ->first();
 
-            $overtimeHrs = (float) \DB::table('task_logs')->where('user_id', $u->id)->sum('overtime_hours');
+            $overtimeHrs = (float) ($weeklyOvertimeByUser[$u->id] ?? 0);
+            if ($overtimeHrs >= $maxOvertime) {
+                $highOtCount++;
+            }
+
             $activeTasksCount = (int) ($activeTasksByUser[$u->id] ?? 0);
             $openTicketsCount = \DB::table('issue_tickets')->where('user_id', $u->id)->where('status', 'open')->count();
+            if ($openTicketsCount > 0) {
+                $staffWithTicketsCount++;
+            }
 
             $bpm = $latestBio->heart_rate_bpm ?? null;
             $spo2 = $latestBio->spo2 ?? null;
@@ -70,30 +106,34 @@
 
             if ($aiData) {
                 $tier = strtolower($aiData['tier']);
-                if ($tier === 'high') {
-                    $highRiskCount++;
-                }
             } else {
-                // Fallback evaluation if AI data is unavailable
+                // Fallback evaluation using live HR thresholds if AI data is unavailable
                 $tier = 'low';
                 if (
-                    ($bpm !== null && $bpm > 100) ||
-                    ($spo2 !== null && $spo2 < 92) ||
+                    ($bpm !== null && $bpm >= $maxHr) ||
+                    ($spo2 !== null && $spo2 < $minSpo2 - 3) ||
                     ($stress !== null && $stress >= 70) ||
                     ($sleepHrs !== null && $sleepHrs < 5.0) ||
-                    $overtimeHrs > 8
+                    $overtimeHrs >= $maxOvertime
                 ) {
                     $tier = 'high';
-                    $highRiskCount++;
                 } elseif (
-                    ($bpm !== null && $bpm > 85) ||
-                    ($spo2 !== null && $spo2 < 95) ||
+                    ($bpm !== null && $bpm >= $maxHr - 10) ||
+                    ($spo2 !== null && $spo2 < $minSpo2) ||
                     ($stress !== null && $stress >= 40) ||
                     ($sleepHrs !== null && $sleepHrs < 7.0) ||
-                    $overtimeHrs > 4
+                    $overtimeHrs >= $maxOvertime / 2
                 ) {
                     $tier = 'moderate';
                 }
+            }
+
+            if ($tier === 'high') {
+                $highRiskCount++;
+            } elseif ($tier === 'moderate') {
+                $modRiskCount++;
+            } else {
+                $lowRiskCount++;
             }
 
             $totalOvertime += $overtimeHrs;
@@ -170,7 +210,7 @@
                             class="text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 text-slate-700 px-3 py-2.5 focus:border-indigo-500 transition shrink-0">
                             <option value="name_asc">Sort: Name (A–Z)</option>
                             <option value="risk_desc">Sort: Highest AI Risk</option>
-                            <option value="ot_desc">Sort: Highest Overtime</option>
+                            <option value="ot_desc">Sort: Highest Weekly OT</option>
                             <option value="tasks_desc">Sort: Most Active Tasks</option>
                         </select>
                     </div>
@@ -188,33 +228,43 @@
                     </div>
                 </div>
 
-                <!-- Risk & Strain Filter Pills -->
-                <div class="flex items-center gap-2 flex-wrap pt-1 border-t border-slate-100">
-                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mr-1">Filter:</span>
-                    <button type="button" data-mgr-tier="all" onclick="mgrSetTier('all')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm transition">
-                        All Staff ({{ $memberCount }})
-                    </button>
-                    <button type="button" data-mgr-tier="high" onclick="mgrSetTier('high')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
-                        🔴 High Risk
-                    </button>
-                    <button type="button" data-mgr-tier="moderate" onclick="mgrSetTier('moderate')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
-                        🟡 Moderate
-                    </button>
-                    <button type="button" data-mgr-tier="low" onclick="mgrSetTier('low')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
-                        🟢 Low Risk
-                    </button>
-                    <button type="button" data-mgr-tier="ot" onclick="mgrSetTier('ot')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition">
-                        ⏱️ OT ≥ 8h
-                    </button>
-                    <button type="button" data-mgr-tier="tickets" onclick="mgrSetTier('tickets')"
-                        class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition">
-                        🚨 Open Tickets
-                    </button>
+                <!-- Risk & Strain Filter Pills + Live HR Policy Badge -->
+                <div
+                    class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span
+                            class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mr-1">Filter:</span>
+                        <button type="button" data-mgr-tier="all" onclick="mgrSetTier('all')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm transition">
+                            All Staff ({{ $memberCount }})
+                        </button>
+                        <button type="button" data-mgr-tier="high" onclick="mgrSetTier('high')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+                            🔴 High Risk ({{ $highRiskCount }})
+                        </button>
+                        <button type="button" data-mgr-tier="moderate" onclick="mgrSetTier('moderate')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+                            🟡 Moderate ({{ $modRiskCount }})
+                        </button>
+                        <button type="button" data-mgr-tier="low" onclick="mgrSetTier('low')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
+                            🟢 Low Risk ({{ $lowRiskCount }})
+                        </button>
+                        <button type="button" data-mgr-tier="ot" onclick="mgrSetTier('ot')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition">
+                            ⏱️ OT &ge; {{ $maxOtLabel }}h ({{ $highOtCount }})
+                        </button>
+                        <button type="button" data-mgr-tier="tickets" onclick="mgrSetTier('tickets')"
+                            class="mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition">
+                            🚨 Open Tickets ({{ $staffWithTicketsCount }})
+                        </button>
+                    </div>
+
+                    <span
+                        class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-slate-50 text-slate-500 border border-slate-200 shrink-0">
+                        HR Rules: HR &ge; {{ $maxHr }} BPM &bull; SpO2 &lt; {{ $minSpo2 }}% &bull; OT &ge;
+                        {{ $maxOtLabel }}h
+                    </span>
                 </div>
             </div>
 
@@ -228,7 +278,7 @@
                         <div>
                             <h3 class="text-base font-extrabold text-slate-800">Automated AI Supervisory Triage</h3>
                             <p class="text-xs text-slate-500">Live native Laravel burnout rankings updated automatically
-                                on every wearable sync and check-in.</p>
+                                on every wearable sync, check-in, and HR threshold change.</p>
                         </div>
                     </div>
                     <span
@@ -245,8 +295,7 @@
                             $empOvertime = (float) ($empMeta['overtime'] ?? 0);
                             $empEmail = $empMeta['email'] ?? '';
                             $empOpenTickets = (int) ($empMeta['open_tickets'] ?? ($emp['open_tickets'] ?? 0));
-                            $needsRelief =
-                                $emp['tier'] === 'High' || $empActiveTasks > 0 || $empOpenTickets > 0;
+                            $needsRelief = $emp['tier'] === 'High' || $empActiveTasks > 0 || $empOpenTickets > 0;
                             $badge = match ($emp['tier']) {
                                 'High' => 'bg-rose-100 text-rose-800 border-rose-200',
                                 'Moderate' => 'bg-amber-100 text-amber-800 border-amber-200',
@@ -262,10 +311,8 @@
                             data-emp-name="{{ strtolower($emp['name']) }}"
                             data-emp-email="{{ strtolower($empEmail) }}"
                             data-emp-tier="{{ strtolower($emp['tier']) }}"
-                            data-emp-score="{{ (float) ($emp['score'] ?? 0) }}"
-                            data-emp-ot="{{ $empOvertime }}"
-                            data-emp-tasks="{{ $empActiveTasks }}"
-                            data-emp-tickets="{{ $empOpenTickets }}">
+                            data-emp-score="{{ (float) ($emp['score'] ?? 0) }}" data-emp-ot="{{ $empOvertime }}"
+                            data-emp-tasks="{{ $empActiveTasks }}" data-emp-tickets="{{ $empOpenTickets }}">
                             <div class="flex items-start justify-between gap-2">
                                 <div>
                                     <h4 class="text-sm font-bold text-slate-900">{{ $emp['name'] }}</h4>
@@ -276,7 +323,8 @@
                                         </span>
                                         <span
                                             class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-slate-200">
-                                            {{ $empActiveTasks }} Active {{ $empActiveTasks === 1 ? 'Task' : 'Tasks' }}
+                                            {{ $empActiveTasks }} Active
+                                            {{ $empActiveTasks === 1 ? 'Task' : 'Tasks' }}
                                         </span>
                                     </div>
                                 </div>
@@ -311,7 +359,8 @@
 
                 <div id="mgr-triage-empty"
                     class="hidden p-5 bg-slate-50 border border-slate-200 rounded-xl text-center">
-                    <p class="text-xs font-semibold text-slate-500">No employees match the current filter in AI Triage.</p>
+                    <p class="text-xs font-semibold text-slate-500">No employees match the current filter in AI Triage.
+                    </p>
                 </div>
             </div>
 
@@ -352,20 +401,22 @@
                     </p>
                 </div>
 
-                <!-- Overtime Average -->
+                <!-- Weekly Overtime Average (Synced with HR max_overtime + Resets Mon 12:00 AM) -->
                 <div
                     class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition">
                     <div
                         class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider pb-2">
-                        <span>Avg Team Overtime</span>
+                        <span>Avg Weekly Overtime</span>
                         <span class="text-base text-amber-500">⏱️</span>
                     </div>
                     <div class="my-2 flex items-baseline gap-2">
                         <span
-                            class="text-3xl font-black text-amber-600 tracking-tight">+{{ number_format($avgOvertime, 1) }}</span>
+                            class="text-3xl font-black {{ $avgOvertime >= $maxOvertime ? 'text-rose-600' : 'text-amber-600' }} tracking-tight">+{{ number_format($avgOvertime, 1) }}</span>
                         <span class="text-xs font-bold text-slate-400 uppercase">Hours</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">Logged across sprint tasks</p>
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        Cap: {{ $maxOtLabel }} hrs &bull; Resets Mon 12:00 AM
+                    </p>
                 </div>
 
                 <!-- Pending Blockers -->
@@ -387,14 +438,51 @@
 
             </div>
 
+            <!-- 1B. Monthly Task Distribution Chart (Chart.js) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-5">
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-lg font-extrabold text-slate-800">Monthly Task Distribution</h3>
+                            <span
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Last 6 Months
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Track completed vs. active team tasks month-by-month to spot peak crunch periods at a
+                            glance.
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span
+                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
+                            🔥 Peak Crunch: {{ $monthlyTasks['peak_month'] ?? 'No data yet' }}
+                            ({{ $monthlyTasks['peak_count'] ?? 0 }})
+                        </span>
+                        <span
+                            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-700 border border-slate-200">
+                            Total: {{ $monthlyTasks['grand_total'] ?? 0 }} Tasks
+                        </span>
+                    </div>
+                </div>
+
+                <div class="relative h-72 w-full">
+                    <canvas id="managerMonthlyTaskChart"></canvas>
+                </div>
+            </div>
+
             <!-- 2. Team Capacity, Live Biometrics & Wellbeing Board -->
             <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                 <div
                     class="p-8 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div class="space-y-1">
                         <h3 class="text-lg font-extrabold text-slate-800">Active Team Members &amp; Live Vitals</h3>
-                        <p class="text-xs text-slate-500">Real-time monitoring combining logged workload, daily
-                            wellbeing check-ins, and Xiaomi Band 9 Active telemetry.</p>
+                        <p class="text-xs text-slate-500">Real-time monitoring combining weekly overtime (cap:
+                            {{ $maxOtLabel }}h, resets Monday 12:00 AM), daily wellbeing check-ins, and Xiaomi Band 9
+                            Active telemetry.</p>
                     </div>
                     <span id="mgr-table-badge"
                         class="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
@@ -410,13 +498,18 @@
                                 <th class="px-4 py-4">Team Member</th>
                                 <th class="px-4 py-4">Watch Telemetry</th>
                                 <th class="px-4 py-4">Wellbeing</th>
-                                <th class="px-4 py-4">Workload &amp; OT</th>
+                                <th class="px-4 py-4">Weekly OT &amp; Tasks</th>
                                 <th class="px-4 py-4">Burnout Risk</th>
                                 <th class="px-4 py-4 text-right">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="mgr-members-tbody" class="divide-y divide-slate-100">
                             @foreach ($members as $m)
+                                @php
+                                    $hrHigh = $m['bpm'] !== null && $m['bpm'] >= $maxHr;
+                                    $spo2Low = ($m['spo2'] ?? 98) < $minSpo2;
+                                    $otHigh = $m['overtime'] >= $maxOvertime;
+                                @endphp
                                 <tr class="mgr-member-row hover:bg-slate-50/70 transition"
                                     data-emp-name="{{ strtolower($m['name']) }}"
                                     data-emp-email="{{ strtolower($m['email']) }}"
@@ -442,7 +535,13 @@
                                         @if ($m['bpm'] !== null)
                                             <div class="space-y-1 text-xs">
                                                 <div class="font-bold text-slate-800">
-                                                    ❤️ {{ $m['bpm'] }} BPM &bull; 🩸 {{ $m['spo2'] ?? 98 }}%
+                                                    <span class="{{ $hrHigh ? 'text-rose-600' : '' }}">
+                                                        ❤️ {{ $m['bpm'] }} BPM{{ $hrHigh ? ' ⚠️' : '' }}
+                                                    </span>
+                                                    &bull;
+                                                    <span class="{{ $spo2Low ? 'text-rose-600' : '' }}">
+                                                        🩸 {{ $m['spo2'] ?? 98 }}%{{ $spo2Low ? ' ⚠️' : '' }}
+                                                    </span>
                                                 </div>
                                                 <div class="text-slate-400 font-medium">
                                                     🧠 Stress: {{ $m['stress'] ?? '--' }} &bull; 🌙 Sleep:
@@ -478,9 +577,9 @@
 
                                     <td class="px-4 py-4">
                                         <div
-                                            class="font-bold text-xs {{ $m['overtime'] > 8 ? 'text-rose-600' : 'text-slate-800' }}">
-                                            +{{ number_format($m['overtime'], 1) }} hrs OT
-                                            {{ $m['overtime'] > 8 ? '⚠️' : '' }}
+                                            class="font-bold text-xs {{ $otHigh ? 'text-rose-600' : 'text-slate-800' }}">
+                                            +{{ number_format($m['overtime'], 1) }}h / {{ $maxOtLabel }}h OT
+                                            {{ $otHigh ? '⚠️' : '' }}
                                         </div>
                                         <div
                                             class="text-[11px] mt-1 font-semibold {{ $m['active_tasks'] > 5 ? 'text-amber-600' : 'text-slate-400' }}">
@@ -554,8 +653,7 @@
 
                 <!-- Left Card: Recent Team Workload & Task Logs (With Status Filter) -->
                 <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 space-y-6">
-                    <div
-                        class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
+                    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
                         <div class="flex items-center gap-4">
                             <div
                                 class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-xl shadow-sm shrink-0">
@@ -578,7 +676,8 @@
                                     class="mgr-log-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-amber-100 hover:text-amber-800 transition">
                                     Active
                                 </button>
-                                <button type="button" data-log-status="completed" onclick="mgrFilterLogs('completed')"
+                                <button type="button" data-log-status="completed"
+                                    onclick="mgrFilterLogs('completed')"
                                     class="mgr-log-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-700 transition">
                                     Done
                                 </button>
@@ -592,7 +691,8 @@
                         <div class="space-y-4">
                             @foreach ($recentTasks as $task)
                                 @php
-                                    $logStatus = ($task->status ?? 'in_progress') === 'completed' ? 'completed' : 'active';
+                                    $logStatus =
+                                        ($task->status ?? 'in_progress') === 'completed' ? 'completed' : 'active';
                                 @endphp
                                 <div class="mgr-log-item p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between gap-4"
                                     data-log-status="{{ $logStatus }}">
@@ -692,9 +792,155 @@
         </div>
     </div>
 
-    <!-- Manager Live Team Filter, Sort & Log Filter -->
+    <!-- Monthly Task Distribution Chart Script -->
+    @php
+        $chartMonthlyTasks = $monthlyTasks ?? [
+            'labels' => [],
+            'completed' => [],
+            'active' => [],
+            'totals' => [],
+        ];
+    @endphp
+    <script>
+        (function() {
+            const monthlyData = @json($chartMonthlyTasks);
+
+            function renderMonthlyTaskChart() {
+                const canvas = document.getElementById('managerMonthlyTaskChart');
+                if (!canvas || typeof Chart === 'undefined') return;
+
+                if (canvas._chartInstance) {
+                    canvas._chartInstance.destroy();
+                }
+
+                canvas._chartInstance = new Chart(canvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: monthlyData.labels,
+                        datasets: [{
+                                label: 'Completed Tasks',
+                                data: monthlyData.completed,
+                                backgroundColor: 'rgba(16, 185, 129, 0.85)',
+                                borderColor: '#10b981',
+                                borderWidth: 1,
+                                borderRadius: 6,
+                                stack: 'tasks',
+                                order: 2
+                            },
+                            {
+                                label: 'In Progress / Pending',
+                                data: monthlyData.active,
+                                backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                                borderColor: '#f59e0b',
+                                borderWidth: 1,
+                                borderRadius: 6,
+                                stack: 'tasks',
+                                order: 2
+                            },
+                            {
+                                type: 'line',
+                                label: 'Total Workload Trend',
+                                data: monthlyData.totals,
+                                borderColor: '#6366f1',
+                                backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                                borderWidth: 2.5,
+                                pointRadius: 4,
+                                pointHoverRadius: 6,
+                                pointBackgroundColor: '#6366f1',
+                                tension: 0.35,
+                                fill: false,
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: {
+                            mode: 'index',
+                            intersect: false
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                align: 'end',
+                                labels: {
+                                    color: '#94a3b8',
+                                    usePointStyle: true,
+                                    boxWidth: 8,
+                                    font: {
+                                        size: 11,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            tooltip: {
+                                padding: 10,
+                                cornerRadius: 10
+                            }
+                        },
+                        scales: {
+                            x: {
+                                stacked: true,
+                                grid: {
+                                    display: false
+                                },
+                                ticks: {
+                                    color: '#94a3b8',
+                                    font: {
+                                        size: 11,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            y: {
+                                stacked: true,
+                                beginAtZero: true,
+                                ticks: {
+                                    precision: 0,
+                                    color: '#94a3b8',
+                                    font: {
+                                        size: 11
+                                    }
+                                },
+                                grid: {
+                                    color: 'rgba(148, 163, 184, 0.16)'
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            function bootMonthlyTaskChart() {
+                if (typeof Chart !== 'undefined') {
+                    renderMonthlyTaskChart();
+                    return;
+                }
+                const existing = document.getElementById('sehtms-chartjs-cdn');
+                if (existing) {
+                    existing.addEventListener('load', renderMonthlyTaskChart);
+                    return;
+                }
+                const script = document.createElement('script');
+                script.id = 'sehtms-chartjs-cdn';
+                script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js';
+                script.onload = renderMonthlyTaskChart;
+                document.head.appendChild(script);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', bootMonthlyTaskChart);
+            } else {
+                bootMonthlyTaskChart();
+            }
+        })();
+    </script>
+
+    <!-- Manager Live Team Filter, Sort & Log Filter (Synced with HR Max OT Threshold) -->
     <script>
         let mgrActiveTier = 'all';
+        const mgrMaxOt = @json($maxOvertime);
 
         const mgrTierBaseClasses = {
             all: 'mgr-tier-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition',
@@ -726,7 +972,7 @@
 
             const matchesQuery = !query || name.includes(query) || email.includes(query);
             let matchesTier = true;
-            if (mgrActiveTier === 'ot') matchesTier = ot >= 8;
+            if (mgrActiveTier === 'ot') matchesTier = ot >= mgrMaxOt;
             else if (mgrActiveTier === 'tickets') matchesTier = tickets > 0;
             else if (mgrActiveTier !== 'all') matchesTier = tier === mgrActiveTier;
 
@@ -734,9 +980,11 @@
         }
 
         function mgrCompareElements(a, b, sortBy) {
-            if (sortBy === 'risk_desc') return parseFloat(b.dataset.empScore || '0') - parseFloat(a.dataset.empScore || '0');
+            if (sortBy === 'risk_desc') return parseFloat(b.dataset.empScore || '0') - parseFloat(a.dataset.empScore ||
+                '0');
             if (sortBy === 'ot_desc') return parseFloat(b.dataset.empOt || '0') - parseFloat(a.dataset.empOt || '0');
-            if (sortBy === 'tasks_desc') return parseInt(b.dataset.empTasks || '0', 10) - parseInt(a.dataset.empTasks || '0', 10);
+            if (sortBy === 'tasks_desc') return parseInt(b.dataset.empTasks || '0', 10) - parseInt(a.dataset.empTasks ||
+                '0', 10);
             return (a.dataset.empName || '').localeCompare(b.dataset.empName || '');
         }
 

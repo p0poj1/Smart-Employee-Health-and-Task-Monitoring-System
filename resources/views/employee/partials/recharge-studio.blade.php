@@ -1,4 +1,36 @@
 <!-- Aura Recharge Studio — Anime Twilight & Neon-Pastel Edition (100% Offline) -->
+@php
+    $rsStressVal = null;
+    $rsSleepVal = null;
+    $rsRiskLevel = '';
+
+    if (isset($latestBiometric) && is_object($latestBiometric)) {
+        $rsStressVal = $latestBiometric->stress_level ?? null;
+        $rsSleepVal = $latestBiometric->sleep_hours ?? null;
+    } elseif (isset($biometric) && is_object($biometric)) {
+        $rsStressVal = $biometric->stress_level ?? null;
+        $rsSleepVal = $biometric->sleep_hours ?? null;
+    }
+
+    if (isset($ai) && is_array($ai)) {
+        $rsRiskLevel = strtolower((string) ($ai['risk_level'] ?? ''));
+    }
+
+    if (($rsStressVal !== null && $rsStressVal >= 70) || in_array($rsRiskLevel, ['high', 'critical'])) {
+        $rsSuggestPreset = 'calm_office';
+        $rsSuggestTitle = 'High Strain Detected — Calm Office Shield';
+        $rsSuggestReason = 'Green Noise (~500Hz) + soft Midnight Rain to mask office chatter and lower mental load.';
+    } elseif ($rsSleepVal !== null && $rsSleepVal > 0 && $rsSleepVal < 6.5) {
+        $rsSuggestPreset = 'recovery';
+        $rsSuggestTitle = 'Low Sleep Recovery — Gentle Unwind';
+        $rsSuggestReason = 'Pink Noise + Twilight Ocean waves for soft break recovery without jarring highs.';
+    } else {
+        $rsSuggestPreset = 'office_focus';
+        $rsSuggestTitle = 'Recommended for Office Work — Green Noise';
+        $rsSuggestReason = 'Green Noise centers near ~500Hz to gently blend out nearby conversations while you work.';
+    }
+@endphp
+
 <style>
     @keyframes rsAuroraShift {
         0% {
@@ -56,23 +88,6 @@
         }
     }
 
-    @keyframes rsPopBurst {
-        0% {
-            transform: scale(1);
-            opacity: 1;
-        }
-
-        45% {
-            transform: scale(1.22);
-            opacity: 0.65;
-        }
-
-        100% {
-            transform: scale(0.84);
-            opacity: 1;
-        }
-    }
-
     @keyframes rsHoloSheen {
         0% {
             background-position: -200% 0;
@@ -92,20 +107,6 @@
 
         50% {
             transform: scaleY(1);
-        }
-    }
-
-    @keyframes rsTwinkle {
-
-        0%,
-        100% {
-            opacity: 0.35;
-            transform: scale(0.9);
-        }
-
-        50% {
-            opacity: 1;
-            transform: scale(1.2);
         }
     }
 
@@ -188,22 +189,6 @@
         pointer-events: none;
     }
 
-    .rs-orb {
-        box-shadow: inset -4px -6px 12px rgba(15, 23, 42, 0.16),
-            inset 4px 4px 10px rgba(255, 255, 255, 0.78),
-            0 6px 14px rgba(99, 102, 241, 0.18);
-    }
-
-    .rs-orb:hover {
-        box-shadow: inset -4px -6px 12px rgba(15, 23, 42, 0.16),
-            inset 4px 4px 10px rgba(255, 255, 255, 0.9),
-            0 0 18px rgba(168, 85, 247, 0.45);
-    }
-
-    .rs-bubble-popped {
-        animation: rsPopBurst 0.3s ease-out forwards;
-    }
-
     .rs-eq-bar {
         width: 4px;
         height: 18px;
@@ -228,8 +213,303 @@
         animation: rsEqDance 0.62s ease-in-out 0.45s infinite;
     }
 
-    .rs-star-twinkle {
-        animation: rsTwinkle 2.8s ease-in-out infinite;
+    /* ===== AURA HARMONY (4 THEMED INSTRUMENTS + CONSISTENT ANIMATIONS) ===== */
+    .rs-hmny-stage {
+        position: relative;
+        overflow: hidden;
+        border-radius: 1rem;
+        transition: background 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease;
+    }
+
+    .rs-hmny-theme-lyre {
+        background: radial-gradient(circle at 50% 18%, rgba(52, 211, 153, 0.24), transparent 56%),
+            linear-gradient(155deg, #062127 0%, #0d3a3a 48%, #102a43 100%);
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        --hmny-accent: #34d399;
+        --hmny-accent-soft: rgba(52, 211, 153, 0.32);
+        --hmny-ring: #6ee7b7;
+        --hmny-pad-bg: rgba(255, 253, 245, 0.94);
+        --hmny-pad-text: #0f766e;
+    }
+
+    .rs-hmny-theme-piano {
+        background: radial-gradient(circle at 50% 15%, rgba(251, 191, 36, 0.22), transparent 55%),
+            linear-gradient(155deg, #16111c 0%, #271b30 48%, #1a1523 100%);
+        border: 1px solid rgba(251, 191, 36, 0.36);
+        --hmny-accent: #fbbf24;
+        --hmny-accent-soft: rgba(251, 191, 36, 0.32);
+        --hmny-ring: #fde68a;
+        --hmny-pad-bg: rgba(255, 252, 244, 0.96);
+        --hmny-pad-text: #78350f;
+    }
+
+    .rs-hmny-theme-kalimba {
+        background: radial-gradient(circle at 50% 25%, rgba(245, 158, 11, 0.26), transparent 58%),
+            linear-gradient(155deg, #27150c 0%, #432415 50%, #24160f 100%);
+        border: 1px solid rgba(251, 146, 60, 0.38);
+        --hmny-accent: #fb923c;
+        --hmny-accent-soft: rgba(251, 146, 60, 0.34);
+        --hmny-ring: #fdba74;
+        --hmny-pad-bg: rgba(255, 247, 237, 0.95);
+        --hmny-pad-text: #9a3412;
+    }
+
+    .rs-hmny-theme-koto {
+        background: radial-gradient(circle at 50% 18%, rgba(244, 114, 182, 0.28), transparent 58%),
+            linear-gradient(155deg, #1b0b24 0%, #36133a 48%, #1e1336 100%);
+        border: 1px solid rgba(244, 114, 182, 0.4);
+        --hmny-accent: #f472b6;
+        --hmny-accent-soft: rgba(244, 114, 182, 0.36);
+        --hmny-ring: #f9a8d4;
+        --hmny-pad-bg: rgba(255, 245, 250, 0.95);
+        --hmny-pad-text: #9d174d;
+    }
+
+    .rs-hmny-staff-row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 34px repeat(7, minmax(0, 1fr));
+        gap: 0.5rem;
+        align-items: center;
+    }
+
+    .rs-hmny-staff-row::before {
+        content: "";
+        position: absolute;
+        left: 36px;
+        right: 6px;
+        top: 50%;
+        height: 18px;
+        transform: translateY(-50%);
+        background: repeating-linear-gradient(to bottom,
+                rgba(255, 255, 255, 0.16) 0px,
+                rgba(255, 255, 255, 0.16) 1px,
+                transparent 1px,
+                transparent 5px);
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .rs-hmny-pad {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        max-width: 60px;
+        margin: 0 auto;
+        border-radius: 9999px;
+        background: var(--hmny-pad-bg);
+        color: var(--hmny-pad-text);
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        box-shadow: 0 4px 12px rgba(2, 6, 23, 0.38), inset 0 -3px 6px rgba(15, 23, 42, 0.12);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        user-select: none;
+        transition: transform 0.11s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .rs-hmny-pad:hover {
+        transform: translateY(-2px) scale(1.04);
+        border-color: var(--hmny-ring);
+        box-shadow: 0 0 14px var(--hmny-accent-soft), 0 6px 14px rgba(2, 6, 23, 0.4);
+    }
+
+    .rs-hmny-pad.is-pressed {
+        transform: scale(0.88);
+        border-color: var(--hmny-accent);
+        background: #ffffff;
+        box-shadow: 0 0 0 4px var(--hmny-accent-soft), 0 0 22px var(--hmny-accent);
+    }
+
+    .rs-hmny-pad.is-guide-next {
+        border-color: #fde047;
+        box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.65), 0 0 20px rgba(250, 204, 21, 0.85);
+        animation: rsHmnyGuidePulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes rsHmnyGuidePulse {
+
+        0%,
+        100% {
+            transform: scale(1);
+        }
+
+        50% {
+            transform: scale(1.09);
+        }
+    }
+
+    .rs-hmny-keycap {
+        position: absolute;
+        top: -5px;
+        right: -4px;
+        min-width: 19px;
+        height: 19px;
+        padding: 0 4px;
+        border-radius: 6px;
+        background: #0f172a;
+        color: #f8fafc;
+        border: 1.5px solid var(--hmny-ring);
+        font-size: 9px;
+        font-weight: 900;
+        line-height: 16px;
+        text-align: center;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+        transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .rs-hmny-pad.is-pressed .rs-hmny-keycap {
+        background: var(--hmny-accent);
+        color: #0f172a;
+    }
+
+    .rs-hmny-ripple {
+        position: absolute;
+        width: 58px;
+        height: 58px;
+        margin-left: -29px;
+        margin-top: -29px;
+        border-radius: 9999px;
+        border: 2.5px solid var(--hmny-ring);
+        box-shadow: 0 0 14px var(--hmny-accent);
+        pointer-events: none;
+        animation: rsHmnyRippleOut 0.55s ease-out forwards;
+    }
+
+    @keyframes rsHmnyRippleOut {
+        0% {
+            transform: scale(0.75);
+            opacity: 0.95;
+        }
+
+        100% {
+            transform: scale(1.85);
+            opacity: 0;
+        }
+    }
+
+    .rs-hmny-particle {
+        position: absolute;
+        pointer-events: none;
+        will-change: transform, opacity;
+        animation: rsHmnyParticleFloat var(--p-dur, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes rsHmnyParticleFloat {
+        0% {
+            transform: translate(-50%, -50%) translate(0px, 0px) rotate(var(--p-rot0, 0deg)) scale(0.6);
+            opacity: 0;
+        }
+
+        18% {
+            opacity: 1;
+        }
+
+        100% {
+            transform: translate(-50%, -50%) translate(var(--p-dx, 0px), var(--p-dy, -75px)) rotate(var(--p-rot1, 35deg)) scale(1.12);
+            opacity: 0;
+        }
+    }
+
+    .rs-hmny-inst-btn {
+        border-radius: 0.75rem;
+        padding: 0.45rem 0.85rem;
+        font-size: 0.75rem;
+        font-weight: 800;
+        transition: all 0.18s ease;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+    }
+
+    .rs-hmny-inst-btn:hover {
+        transform: translateY(-1px);
+    }
+
+    .rs-hmny-inst-btn.is-active-lyre {
+        background: linear-gradient(90deg, #059669, #0d9488);
+        color: #ffffff;
+        border-color: transparent;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    }
+
+    .rs-hmny-inst-btn.is-active-piano {
+        background: linear-gradient(90deg, #d97706, #9333ea);
+        color: #ffffff;
+        border-color: transparent;
+        box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3);
+    }
+
+    .rs-hmny-inst-btn.is-active-kalimba {
+        background: linear-gradient(90deg, #c2410c, #d97706);
+        color: #ffffff;
+        border-color: transparent;
+        box-shadow: 0 4px 12px rgba(194, 65, 12, 0.3);
+    }
+
+    .rs-hmny-inst-btn.is-active-koto {
+        background: linear-gradient(90deg, #db2777, #7c3aed);
+        color: #ffffff;
+        border-color: transparent;
+        box-shadow: 0 4px 12px rgba(219, 39, 119, 0.3);
+    }
+
+    /* ===== CAFÉ MEMORY & NOISE GUIDE ACTIVE PILLS (Zero Build Needed) ===== */
+    .rs-mem-pack-active-all {
+        background: linear-gradient(90deg, #d946ef, #6366f1);
+        color: #ffffff;
+        border-color: transparent;
+    }
+
+    .rs-mem-pack-active-meals {
+        background: linear-gradient(90deg, #ec4899, #f59e0b);
+        color: #ffffff;
+        border-color: transparent;
+    }
+
+    .rs-mem-pack-active-drinks {
+        background: linear-gradient(90deg, #38bdf8, #06b6d4);
+        color: #ffffff;
+        border-color: transparent;
+    }
+
+    .rs-mem-pack-active-desserts {
+        background: linear-gradient(90deg, #10b981, #14b8a6);
+        color: #ffffff;
+        border-color: transparent;
+    }
+
+    .rs-noise-guide-card {
+        border-radius: 0.9rem;
+        padding: 0.7rem 0.85rem;
+        text-align: left;
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+
+    .rs-noise-guide-card:hover {
+        transform: translateY(-1px);
+    }
+
+    .rs-noise-guide-active-green {
+        border: 1.5px solid #10b981;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(20, 184, 166, 0.05));
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.14);
+    }
+
+    .rs-noise-guide-active-brown {
+        border: 1.5px solid #f59e0b;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(244, 63, 94, 0.05));
+        box-shadow: 0 4px 12px rgba(245, 158, 11, 0.14);
+    }
+
+    .rs-noise-guide-active-pink {
+        border: 1.5px solid #ec4899;
+        background: linear-gradient(135deg, rgba(236, 72, 153, 0.12), rgba(168, 85, 247, 0.05));
+        box-shadow: 0 4px 12px rgba(236, 72, 153, 0.14);
     }
 </style>
 
@@ -241,7 +521,6 @@
 
     <!-- Anime Twilight Aurora Header -->
     <div class="rs-aurora-bg p-6 sm:px-8 text-white relative overflow-hidden">
-        <!-- Decorative Ambient Glows -->
         <div class="pointer-events-none absolute -top-12 -right-12 w-52 h-52 rounded-full bg-fuchsia-500/25 blur-3xl">
         </div>
         <div class="pointer-events-none absolute -bottom-16 left-1/3 w-56 h-56 rounded-full bg-cyan-400/20 blur-3xl">
@@ -264,14 +543,13 @@
                         </span>
                     </div>
                     <p class="text-xs text-indigo-200/90 mt-0.5">
-                        Step out of work mode for 2 minutes — cozy games, lo-fi soundscapes, and interactive anime
-                        hanabi fireworks.
+                        Step out of work mode for 2 minutes — cozy games, playable instruments, lo-fi soundscapes, and
+                        interactive hanabi fireworks.
                     </p>
                 </div>
             </div>
 
             <div class="flex items-center gap-2.5 flex-wrap">
-                <!-- Active Ambient Audio Pill -->
                 <button type="button" id="rs-audio-pill" onclick="rsMuteAllSounds()"
                     class="hidden items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-400/40 hover:bg-rose-500/30 hover:text-rose-100 hover:border-rose-400/50 backdrop-blur-md transition">
                     <span class="relative flex h-2 w-2">
@@ -295,13 +573,13 @@
                 class="rs-tab-btn px-4 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500 text-white shadow-lg shadow-fuchsia-500/30 border border-white/25">
                 ☕ Cozy Hangman
             </button>
-            <button type="button" data-rs-tab="bubbles" onclick="switchRechargeTab('bubbles')"
+            <button type="button" data-rs-tab="harmony" onclick="switchRechargeTab('harmony')"
                 class="rs-tab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition bg-white/10 text-indigo-100 border border-white/15 hover:bg-white/20">
-                🫧 Neon Stress Pop
+                🎵 Aura Harmony
             </button>
             <button type="button" data-rs-tab="memory" onclick="switchRechargeTab('memory')"
                 class="rs-tab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition bg-white/10 text-indigo-100 border border-white/15 hover:bg-white/20">
-                🌸 Starlight Memory
+                🍰 Café Memory
             </button>
             <button type="button" data-rs-tab="mixer" onclick="switchRechargeTab('mixer')"
                 class="rs-tab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition bg-white/10 text-indigo-100 border border-white/15 hover:bg-white/20">
@@ -318,23 +596,27 @@
     <div class="p-6 sm:p-8 rs-glass-panel">
 
         <!-- ======================================================= -->
-        <!-- TAB 1: COZY HANGMAN (Anime Lo-Fi Café + Starter Clue)   -->
+        <!-- TAB 1: COZY HANGMAN (Malaysian Kopitiam & Kuih Edition) -->
         <!-- ======================================================= -->
         <div id="rs-panel-hangman" class="rs-panel space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mr-1">Theme:</span>
-                    <button type="button" onclick="rsSetHangmanPack('food')" data-hm-pack="food"
-                        class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-pink-500 to-amber-500 text-white shadow-sm transition">
-                        🍜 Malaysian Food
+                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mr-1">Menu:</span>
+                    <button type="button" onclick="rsSetHangmanPack('all')" data-hm-pack="all"
+                        class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-fuchsia-500 to-indigo-500 text-white shadow-sm transition">
+                        🇲🇾 All Mix
                     </button>
-                    <button type="button" onclick="rsSetHangmanPack('tech')" data-hm-pack="tech"
-                        class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-indigo-300 hover:text-indigo-700 transition">
-                        💻 Tech Life
+                    <button type="button" onclick="rsSetHangmanPack('mains')" data-hm-pack="mains"
+                        class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-amber-300 hover:text-amber-700 transition">
+                        🍛 Local Eats
                     </button>
-                    <button type="button" onclick="rsSetHangmanPack('care')" data-hm-pack="care"
+                    <button type="button" onclick="rsSetHangmanPack('drinks')" data-hm-pack="drinks"
+                        class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-sky-300 hover:text-sky-700 transition">
+                        🧋 Kopitiam Drinks
+                    </button>
+                    <button type="button" onclick="rsSetHangmanPack('kuih')" data-hm-pack="kuih"
                         class="rs-hm-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-emerald-300 hover:text-emerald-700 transition">
-                        🌸 Self-Care
+                        🍡 Kuih &amp; Desserts
                     </button>
                 </div>
 
@@ -351,7 +633,7 @@
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
-                <!-- Left: Glowing Anime Coffee Cup Meter -->
+                <!-- Left: Glowing Kopitiam Warmth Meter -->
                 <div
                     class="relative overflow-hidden rounded-2xl p-6 text-center space-y-3 bg-gradient-to-br from-slate-900 via-indigo-950 to-purple-950 text-white border border-purple-500/30 shadow-lg">
                     <div
@@ -361,7 +643,6 @@
                         class="pointer-events-none absolute -bottom-8 -left-8 w-28 h-28 rounded-full bg-amber-400/20 blur-2xl">
                     </div>
 
-                    <!-- Animated Steam Curls -->
                     <div id="rs-hm-steam-wrap"
                         class="relative z-10 h-6 flex items-end justify-center gap-2.5 text-amber-200/90 text-sm font-bold select-none">
                         <span class="rs-steam-1 inline-block">〜</span>
@@ -369,13 +650,11 @@
                         <span class="rs-steam-3 inline-block">〜</span>
                     </div>
 
-                    <div id="rs-hm-cup-icon" class="relative z-10 text-5xl leading-none select-none rs-float">
-                        ☕
-                    </div>
+                    <div id="rs-hm-cup-icon" class="relative z-10 text-5xl leading-none select-none rs-float">☕</div>
 
                     <div class="relative z-10 space-y-1.5 pt-2">
                         <div class="flex justify-between text-[11px] font-bold text-indigo-200">
-                            <span>Café Warmth</span>
+                            <span>Teh Tarik Warmth</span>
                             <span id="rs-hm-warmth-text" class="text-amber-300">6 / 6 Toasty</span>
                         </div>
                         <div class="w-full bg-white/15 rounded-full h-2.5 overflow-hidden p-[2px]">
@@ -386,13 +665,12 @@
                         </div>
                     </div>
                     <p class="relative z-10 text-[11px] text-indigo-200/80">
-                        Guess the cozy word before your cup goes iced!
+                        Guess the Malaysian treat before your teh tarik goes iced!
                     </p>
                 </div>
 
-                <!-- Right: Starter Clue + Word Tiles + Neon-Pastel Keyboard -->
+                <!-- Right: Starter Clue + Word Tiles + Keyboard -->
                 <div class="lg:col-span-2 space-y-4">
-                    <!-- First-Letter Starter Clue Badge -->
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span id="rs-hm-starter-clue"
                             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-fuchsia-50 to-amber-50 text-fuchsia-800 border border-fuchsia-200 shadow-sm">
@@ -411,12 +689,10 @@
                         class="hidden px-4 py-3 rounded-xl text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2">
                     </div>
 
-                    <!-- Word Tiles -->
                     <div id="rs-hm-word"
                         class="flex flex-wrap items-center justify-center gap-2 py-4 px-3 rounded-2xl bg-white/80 border border-indigo-100 shadow-inner min-h-[76px] select-none">
                     </div>
 
-                    <!-- A-Z Keyboard -->
                     <div id="rs-hm-keyboard" class="flex flex-wrap justify-center gap-1.5 max-w-xl mx-auto">
                     </div>
                 </div>
@@ -424,76 +700,178 @@
         </div>
 
         <!-- ======================================================= -->
-        <!-- TAB 2: NEON STRESS POP (Multi-Key Pentatonic Orbs)      -->
+        <!-- TAB 2: AURA HARMONY (Full-Width 3x7 Instrument + Songs) -->
         <!-- ======================================================= -->
-        <div id="rs-panel-bubbles" class="rs-panel hidden space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+        <div id="rs-panel-harmony" class="rs-panel hidden space-y-5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div>
-                    <h4 class="text-sm font-extrabold text-slate-800">Neon Sakura Stress Pop</h4>
-                    <p class="text-xs text-slate-500">Every orb is tuned to a unique pentatonic note — tap around to
-                        play a melody while popping!</p>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h4 class="text-sm font-extrabold text-slate-800">Aura Harmony</h4>
+                        <span id="rs-hmny-active-label"
+                            class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            🪶 Celtic Lyre
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Play on your physical keyboard (<strong>Q–U</strong> High, <strong>A–J</strong> Mid,
+                        <strong>Z–M</strong> Low) or click any note pad.
+                    </p>
                 </div>
+
                 <div class="flex items-center gap-2 flex-wrap">
-                    <select id="rs-pop-scale" onchange="rsSetPopScale(this.value)"
-                        class="text-xs font-bold rounded-xl border border-indigo-200 bg-white text-indigo-700 px-3 py-1.5 focus:border-fuchsia-400 focus:ring-2 focus:ring-fuchsia-300/30 transition">
-                        <option value="cmaj">🌸 C Major Pentatonic</option>
-                        <option value="hirajoshi">🎐 Anime Hirajoshi (Koto)</option>
-                        <option value="gkalimba">✨ G Dreamy Kalimba</option>
-                    </select>
-                    <span id="rs-bubble-count"
-                        class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-fuchsia-50 to-indigo-50 text-fuchsia-700 border border-fuchsia-200">
-                        0 / 25 Popped
-                    </span>
-                    <button type="button" id="rs-bubble-sound-btn" onclick="rsTogglePopSound()"
+                    <button type="button" onclick="rsSetHarmonyInstrument('lyre')" data-hmny-inst="lyre"
+                        class="rs-hmny-inst-btn is-active-lyre">
+                        🪶 Celtic Lyre
+                    </button>
+                    <button type="button" onclick="rsSetHarmonyInstrument('piano')" data-hmny-inst="piano"
+                        class="rs-hmny-inst-btn">
+                        🎹 Warm Piano
+                    </button>
+                    <button type="button" onclick="rsSetHarmonyInstrument('kalimba')" data-hmny-inst="kalimba"
+                        class="rs-hmny-inst-btn">
+                        🪵 Wood Kalimba
+                    </button>
+                    <button type="button" onclick="rsSetHarmonyInstrument('koto')" data-hmny-inst="koto"
+                        class="rs-hmny-inst-btn">
+                        🌸 Japanese Koto
+                    </button>
+                    <button type="button" id="rs-hmny-sound-btn" onclick="rsToggleHarmonySound()"
                         class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-indigo-50 text-slate-700 border border-slate-200 transition">
                         🔊 Sound On
                     </button>
-                    <button type="button" onclick="rsResetBubbles()"
-                        class="px-4 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-fuchsia-600 text-white shadow-sm transition">
-                        ↻ Fresh Sheet
-                    </button>
                 </div>
             </div>
 
-            <div id="rs-bubble-status"
-                class="hidden px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-50 via-cyan-50 to-indigo-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-bold text-center">
-                ✨ Sheet cleared! Instant musical reset — switch scales or grab a Fresh Sheet anytime.
+            <div id="rs-hmny-stage"
+                class="rs-hmny-stage rs-hmny-theme-lyre p-5 sm:p-7 shadow-xl flex flex-col justify-between">
+                <div id="rs-hmny-bg-art"
+                    class="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25 transition-opacity duration-500 z-0">
+                </div>
+                <div id="rs-hmny-fx-layer" class="pointer-events-none absolute inset-0 overflow-hidden z-20"></div>
+
+                <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 pb-4">
+                    <span id="rs-hmny-now-playing"
+                        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-black/30 text-white/90 border border-white/15 backdrop-blur-sm">
+                        ✦ Press Q–U, A–J, or Z–M on your keyboard
+                    </span>
+                    <span id="rs-hmny-notes-count"
+                        class="px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/10 text-white border border-white/15 backdrop-blur-sm">
+                        ♪ 0 Notes Played
+                    </span>
+                </div>
+
+                <div id="rs-hmny-grid" class="relative z-10 space-y-4 w-full max-w-2xl mx-auto py-3"></div>
+
+                <div id="rs-hmny-follow-bar"
+                    class="hidden relative z-10 mt-5 p-3.5 rounded-xl bg-black/35 border border-white/15 backdrop-blur-md space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-[11px] font-extrabold text-amber-300">🎼 Play-Along:</span>
+                            <span id="rs-hmny-follow-title" class="text-[11px] font-bold text-white"></span>
+                            <span id="rs-hmny-follow-tip" class="text-[10px] text-white/70"></span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="rs-hmny-preview-btn" onclick="rsToggleHarmonyPreview()"
+                                class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+                                ▶ Auto Preview
+                            </button>
+                            <button type="button" onclick="rsResetHarmonyFollow()"
+                                class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white transition">
+                                ↻ Restart
+                            </button>
+                            <button type="button" onclick="rsClearHarmonyFollow()"
+                                class="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white/70 hover:text-white transition">
+                                ✕
+                            </button>
+                        </div>
+                    </div>
+                    <div id="rs-hmny-follow-keys" class="flex flex-wrap items-center gap-1"></div>
+                </div>
             </div>
 
             <div
-                class="relative overflow-hidden rounded-2xl p-6 sm:p-7 bg-gradient-to-br from-slate-900 via-indigo-950 to-fuchsia-950 border border-indigo-500/30 shadow-inner">
-                <div
-                    class="pointer-events-none absolute top-0 left-1/4 w-44 h-44 bg-cyan-400/15 rounded-full blur-3xl">
-                </div>
-                <div
-                    class="pointer-events-none absolute bottom-0 right-1/4 w-44 h-44 bg-pink-500/20 rounded-full blur-3xl">
-                </div>
-
-                <div id="rs-bubble-grid" class="relative z-10 grid grid-cols-5 gap-3 sm:gap-4 max-w-md mx-auto">
+                class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                <span class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                    🎼 Quick Play-Along Melodies:
+                </span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="rsLoadPresetSong('twinkle')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-100 transition">
+                        ⭐ Twinkle Star
+                    </button>
+                    <button type="button" onclick="rsLoadPresetSong('rasasayang')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-100 transition">
+                        🇲🇾 Rasa Sayang
+                    </button>
+                    <button type="button" onclick="rsLoadPresetSong('canon')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-100 transition">
+                        🪶 Canon in D
+                    </button>
+                    <button type="button" onclick="rsLoadPresetSong('spirited')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-100 transition">
+                        🌸 Always With Me
+                    </button>
+                    <button type="button" onclick="rsLoadPresetSong('birthday')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-100 transition">
+                        🎂 Happy Birthday
+                    </button>
+                    <button type="button" onclick="rsLoadPresetSong('ode')"
+                        class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-100 transition">
+                        🎹 Ode to Joy
+                    </button>
                 </div>
             </div>
         </div>
 
         <!-- ======================================================= -->
-        <!-- TAB 3: STARLIGHT MEMORY MATCH (Holographic 3D Cards)    -->
+        <!-- TAB 3: CAFÉ MEMORY MATCH (36-Icon Culinary Variety)     -->
         <!-- ======================================================= -->
         <div id="rs-panel-memory" class="rs-panel hidden space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div>
-                    <h4 class="text-sm font-extrabold text-slate-800">Starlight Memory Match</h4>
-                    <p class="text-xs text-slate-500">Flip holographic cards and match all 6 cozy icons — zero timer,
-                        pure chill.</p>
+                    <h4 class="text-sm font-extrabold text-slate-800">Café Memory Match</h4>
+                    <p class="text-xs text-slate-500">
+                        Draws 6 fresh pairs every round from 36 meals, café drinks &amp; desserts — zero timer, pure
+                        chill.
+                    </p>
                 </div>
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-2.5 flex-wrap">
                     <span id="rs-mem-stats"
                         class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-indigo-50 to-purple-50 text-indigo-700 border border-indigo-200">
                         Pairs: 0 / 6 &bull; Moves: 0
                     </span>
                     <button type="button" onclick="rsStartMemory()"
                         class="px-4 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-indigo-600 text-white shadow-sm transition">
-                        ↻ Shuffle
+                        ↻ Fresh Deal
                     </button>
                 </div>
+            </div>
+
+            <!-- Culinary Pack Filter Pills + Live Match Callout -->
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mr-1">Pack:</span>
+                    <button type="button" onclick="rsSetMemoryPack('all')" data-mem-pack="all"
+                        class="rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold border shadow-sm transition rs-mem-pack-active-all">
+                        🍽️ Grand Café Mix (36)
+                    </button>
+                    <button type="button" onclick="rsSetMemoryPack('meals')" data-mem-pack="meals"
+                        class="rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-amber-300 hover:text-amber-700 transition">
+                        🍜 Meals &amp; Street
+                    </button>
+                    <button type="button" onclick="rsSetMemoryPack('drinks')" data-mem-pack="drinks"
+                        class="rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-sky-300 hover:text-sky-700 transition">
+                        🧋 Drinks &amp; Café
+                    </button>
+                    <button type="button" onclick="rsSetMemoryPack('desserts')" data-mem-pack="desserts"
+                        class="rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-emerald-300 hover:text-emerald-700 transition">
+                        🍰 Desserts &amp; Bakery
+                    </button>
+                </div>
+
+                <span id="rs-mem-last-match"
+                    class="hidden px-3 py-1 rounded-xl text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm">
+                </span>
             </div>
 
             <div id="rs-mem-status"
@@ -502,20 +880,21 @@
 
             <div
                 class="rounded-2xl p-5 sm:p-7 bg-gradient-to-br from-indigo-50/90 via-white to-fuchsia-50/80 border border-indigo-100 shadow-inner">
-                <div id="rs-mem-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4 max-w-lg mx-auto">
+                <div id="rs-mem-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4 max-w-xl mx-auto">
                 </div>
             </div>
         </div>
 
         <!-- ======================================================= -->
-        <!-- TAB 4: LO-FI CALM MIXER (Brown / Pink / Green Selector) -->
+        <!-- TAB 4: LO-FI CALM MIXER (Office Guide + Aura Suggests)  -->
         <!-- ======================================================= -->
         <div id="rs-panel-mixer" class="rs-panel hidden space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h4 class="text-sm font-extrabold text-slate-800">Lo-Fi Ambient Soundscape Mixer</h4>
                     <p class="text-xs text-slate-500">
-                        Mix soothing synthesized audio offline — keeps playing softly while you browse the dashboard!
+                        Mix soothing synthesized audio offline — customize any channel freely to match your personal
+                        taste.
                     </p>
                 </div>
                 <button type="button" onclick="rsMuteAllSounds()"
@@ -524,6 +903,79 @@
                 </button>
             </div>
 
+            <!-- Optional 1-Click Aura Suggests Banner (Non-Intrusive, Ties into SEHTMS) -->
+            <div
+                class="p-4 rounded-2xl bg-gradient-to-r from-indigo-50 via-white to-emerald-50 border border-indigo-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
+                <div class="flex items-start sm:items-center gap-3">
+                    <span
+                        class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center text-base shadow-sm shrink-0">
+                        ✨
+                    </span>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span
+                                class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-indigo-100 text-indigo-700">
+                                Aura Suggests (Optional)
+                            </span>
+                            <span class="text-xs font-extrabold text-slate-800">{{ $rsSuggestTitle }}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-600 mt-0.5">{{ $rsSuggestReason }}</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="rsApplySuggestedMix('{{ $rsSuggestPreset }}')"
+                        class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-95 text-white shadow-sm transition">
+                        ▶ Try Mix
+                    </button>
+                </div>
+            </div>
+
+            <!-- Always-Visible Noise Color Guide (Click Any Card to Select & Switch) -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <button type="button" id="rs-guide-green" onclick="rsPickNoiseColor('green', true)"
+                    class="rs-noise-guide-card rs-noise-guide-active-green">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-800">🌿 Green Noise</span>
+                        <span
+                            class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            Best for Office
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Centered near ~500Hz to softly mask office voices &amp; open-desk chatter.
+                    </p>
+                </button>
+
+                <button type="button" id="rs-guide-brown" onclick="rsPickNoiseColor('brown', true)"
+                    class="rs-noise-guide-card bg-white border border-slate-200">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-800">🤎 Brown Noise</span>
+                        <span
+                            class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+                            Deep Solo Focus
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Warm, deep low-frequency rumble ideal for solo coding or heavy reading.
+                    </p>
+                </button>
+
+                <button type="button" id="rs-guide-pink" onclick="rsPickNoiseColor('pink', true)"
+                    class="rs-noise-guide-card bg-white border border-slate-200">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-800">💗 Pink Noise</span>
+                        <span
+                            class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-pink-100 text-pink-800 border border-pink-200">
+                            Break &amp; Recovery
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Balanced waterfall spectrum tuned for winding down and short eye-rest breaks.
+                    </p>
+                </button>
+            </div>
+
+            <!-- 4 Interactive Soundscape Channels -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <!-- Soft Rain -->
                 <div id="rs-card-rain"
@@ -595,42 +1047,48 @@
                     </div>
                 </div>
 
-                <!-- Warm Lo-Fi Noise Hum (Brown / Pink / Green Dropdown) -->
+                <!-- Lo-Fi Focus Noise (Green Default / Brown / Pink) -->
                 <div id="rs-card-brown"
                     class="p-5 rounded-2xl bg-white border border-slate-200 space-y-3.5 transition duration-300 shadow-sm">
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-3 min-w-0">
                             <span id="rs-noise-icon"
-                                class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-rose-500 text-white flex items-center justify-center text-xl shadow-md shadow-amber-400/25 shrink-0">🎧</span>
+                                class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center text-xl shadow-md shadow-emerald-400/25 shrink-0">🌿</span>
                             <div class="min-w-0">
-                                <h5 class="text-sm font-extrabold text-slate-800">Lo-Fi Focus Noise</h5>
-                                <p id="rs-noise-desc" class="text-[11px] text-slate-500 truncate">Deep cozy brown
-                                    rumble for focus</p>
+                                <div class="flex items-center gap-1.5">
+                                    <h5 class="text-sm font-extrabold text-slate-800">Lo-Fi Focus Noise</h5>
+                                    <span id="rs-noise-badge"
+                                        class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        Office Pick
+                                    </span>
+                                </div>
+                                <p id="rs-noise-desc" class="text-[11px] text-slate-500 truncate">
+                                    500Hz nature breeze — blocks office chatter
+                                </p>
                             </div>
                         </div>
                         <div class="flex items-center gap-2.5 shrink-0">
                             <div id="rs-eq-brown" class="flex items-end gap-0.5 h-5 opacity-25">
-                                <span class="rs-eq-bar rs-eq-b1 bg-amber-500"></span>
-                                <span class="rs-eq-bar rs-eq-b2 bg-rose-400"></span>
-                                <span class="rs-eq-bar rs-eq-b3 bg-amber-500"></span>
-                                <span class="rs-eq-bar rs-eq-b4 bg-orange-400"></span>
+                                <span class="rs-eq-bar rs-eq-b1 bg-emerald-500"></span>
+                                <span class="rs-eq-bar rs-eq-b2 bg-teal-400"></span>
+                                <span class="rs-eq-bar rs-eq-b3 bg-emerald-500"></span>
+                                <span class="rs-eq-bar rs-eq-b4 bg-cyan-400"></span>
                             </div>
                             <button type="button" id="rs-btn-brown" onclick="rsToggleAmbient('brown')"
-                                class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-amber-500 hover:text-white transition">
+                                class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-emerald-500 hover:text-white transition">
                                 Play
                             </button>
                         </div>
                     </div>
 
-                    <!-- Noise Color Selector (Brown / Pink / Green) -->
                     <div class="flex items-center gap-2.5">
                         <label for="rs-noise-color"
                             class="text-[11px] font-bold text-slate-400 shrink-0">Color</label>
                         <select id="rs-noise-color" onchange="rsChangeNoiseColor(this.value)"
-                            class="flex-1 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 text-slate-700 px-3 py-1.5 focus:border-amber-400 focus:ring-2 focus:ring-amber-300/30 transition">
-                            <option value="brown">🤎 Brown Noise (Deep Cozy Rumble)</option>
-                            <option value="pink">💗 Pink Noise (Balanced Waterfall)</option>
-                            <option value="green">🌿 Green Noise (500Hz Nature Breeze)</option>
+                            class="flex-1 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 text-slate-700 px-3 py-1.5 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/30 transition">
+                            <option value="green" selected>🌿 Green Noise — Best for Office (~500Hz)</option>
+                            <option value="brown">🤎 Brown Noise — Deep Solo Focus</option>
+                            <option value="pink">💗 Pink Noise — Break &amp; Recovery</option>
                         </select>
                     </div>
 
@@ -638,7 +1096,7 @@
                         <span class="text-[11px] font-bold text-slate-400">Vol</span>
                         <input type="range" id="rs-vol-brown" min="0" max="100" value="40"
                             oninput="rsSetAmbientVol('brown', this.value)"
-                            class="flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-amber-500">
+                            class="flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-500">
                         <span id="rs-vol-lbl-brown"
                             class="text-[11px] font-bold text-slate-600 w-8 text-right">40%</span>
                     </div>
@@ -720,13 +1178,11 @@
                 </div>
             </div>
 
-            <!-- Interactive Night Sky Canvas -->
             <div id="rs-hanabi-wrap"
                 class="relative rounded-2xl overflow-hidden border border-fuchsia-400/35 shadow-xl h-[310px] sm:h-[340px] cursor-crosshair select-none"
                 style="background: linear-gradient(180deg, #050816 0%, #111538 52%, #2b164c 84%, #4a1942 100%);">
                 <canvas id="rs-hanabi-canvas" class="w-full h-full block"></canvas>
 
-                <!-- Subtle Overlay Counter & Prompt -->
                 <div
                     class="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between gap-2">
                     <span id="rs-hanabi-prompt"
@@ -777,6 +1233,13 @@
             rsRenderBreakCount();
         }
 
+        function rsEscapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
         function rsPlaySoftNote(freq, duration = 0.22, vol = 0.08) {
             try {
                 const ctx = rsGetAudioCtx();
@@ -816,6 +1279,10 @@
                     'rs-tab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition bg-white/10 text-indigo-100 border border-white/15 hover:bg-white/20';
             });
 
+            if (tabName !== 'harmony' && typeof rsStopHarmonyPreview === 'function') {
+                rsStopHarmonyPreview();
+            }
+
             if (tabName === 'hanabi') {
                 rsStartHanabiLoop();
             } else {
@@ -824,105 +1291,166 @@
         };
 
         // ============================================================
-        // TAB 1: COZY HANGMAN (ANIME LO-FI CAFÉ + FIRST-LETTER CLUE)
+        // TAB 1: COZY HANGMAN (MALAYSIAN KOPITIAM + PHYSICAL KEYBOARD)
         // ============================================================
         const hmPacks = {
-            food: [{
+            mains: [{
                     word: 'NASI LEMAK',
-                    hint: 'Coconut rice, spicy sambal, crispy ikan bilis & egg!'
-                },
-                {
-                    word: 'TEH TARIK',
-                    hint: 'Frothy pulled milk tea at every late-night mamak.'
+                    hint: 'Fragrant coconut rice, spicy sambal, ikan bilis & egg!'
                 },
                 {
                     word: 'ROTI CANAI',
                     hint: 'Crispy flaky flatbread dipped in dhal or curry.'
                 },
                 {
-                    word: 'CHAR KUEY TEOW',
-                    hint: 'Smoky wok-fried flat rice noodles.'
+                    word: 'SATAY',
+                    hint: 'Charcoal-grilled skewers served with peanut sauce & ketupat.'
                 },
                 {
-                    word: 'CURRY PUFF',
-                    hint: 'Golden spiral pastry filled with spiced potatoes.'
+                    word: 'RENDANG',
+                    hint: 'Rich, slow-cooked spiced meat dish served during Raya.'
+                },
+                {
+                    word: 'LAKSA',
+                    hint: 'Tangy Penang or creamy curry noodle soup.'
+                },
+                {
+                    word: 'MEE GORENG',
+                    hint: 'Classic Mamak wok-fried yellow noodles.'
+                },
+                {
+                    word: 'MURTABAK',
+                    hint: 'Savory folded flatbread stuffed with spiced meat & egg.'
+                },
+                {
+                    word: 'ROJAK',
+                    hint: 'Sweet-spicy fruit & fritter salad with thick peanut glaze.'
+                },
+                {
+                    word: 'NASI KERABU',
+                    hint: 'East Coast blue butterfly-pea rice with ulam & keropok.'
+                },
+                {
+                    word: 'OTAK OTAK',
+                    hint: 'Spiced grilled fish paste wrapped in banana leaf.'
+                },
+                {
+                    word: 'NASI KANDAR',
+                    hint: 'Steamed rice flooded with mixed Penang curries (kuah banjir!).'
+                },
+                {
+                    word: 'CHAR KUEY TEOW',
+                    hint: 'Smoky wok-fried flat rice noodles with prawns & chives.'
+                }
+            ],
+            drinks: [{
+                    word: 'TEH TARIK',
+                    hint: 'Malaysia\'s iconic frothy pulled milk tea.'
+                },
+                {
+                    word: 'MILO AIS',
+                    hint: 'Iced chocolate malt drink everyone orders at the mamak.'
+                },
+                {
+                    word: 'KOPI O',
+                    hint: 'Bold traditional kopitiam black coffee with sugar.'
+                },
+                {
+                    word: 'BANDUNG',
+                    hint: 'Sweet pink rose-syrup condensed milk drink.'
+                },
+                {
+                    word: 'SIRAP LIMAU',
+                    hint: 'Refreshing iced rose syrup topped with fresh lime juice.'
+                },
+                {
+                    word: 'CHAM',
+                    hint: 'Half coffee, half milk tea kopitiam combo.'
+                },
+                {
+                    word: 'NESLO',
+                    hint: 'Iced blend of Nescafe and Milo for extra energy.'
+                },
+                {
+                    word: 'AIR KELAPA',
+                    hint: 'Chilled fresh coconut water straight from the shell.'
+                },
+                {
+                    word: 'TEH O AIS',
+                    hint: 'Crisp iced black tea without milk.'
+                },
+                {
+                    word: 'SOYA CINCAU',
+                    hint: 'Sweet soy milk loaded with black grass jelly.'
+                },
+                {
+                    word: 'LIMAU AIS',
+                    hint: 'Zesty iced calamansi lime juice on a hot afternoon.'
+                },
+                {
+                    word: 'BARLI AIS',
+                    hint: 'Cooling homemade iced barley drink.'
+                }
+            ],
+            kuih: [{
+                    word: 'ONDE ONDE',
+                    hint: 'Green pandan balls filled with bursting gula melaka!'
+                },
+                {
+                    word: 'KARIPAP',
+                    hint: 'Crispy spiral pastry pocket stuffed with potato curry.'
+                },
+                {
+                    word: 'KUIH LAPIS',
+                    hint: 'Colorful steamed layered pudding you peel layer by layer.'
+                },
+                {
+                    word: 'SERI MUKA',
+                    hint: 'Sweet green pandan custard layered over glutinous rice.'
                 },
                 {
                     word: 'CENDOL',
-                    hint: 'Shaved ice, pandan jelly, coconut milk & gula melaka.'
+                    hint: 'Shaved ice with green pandan jelly, santan & gula melaka.'
                 },
                 {
-                    word: 'SATAY',
-                    hint: 'Charcoal-grilled skewers served with peanut sauce.'
-                }
-            ],
-            tech: [{
-                    word: 'LARAVEL',
-                    hint: 'The PHP framework powering this very dashboard!'
+                    word: 'AIS KACANG',
+                    hint: 'Rainbow shaved ice mountain with red beans, corn & jelly.'
                 },
                 {
-                    word: 'DATABASE',
-                    hint: 'Structured home for all your telemetry and tables.'
+                    word: 'APAM BALIK',
+                    hint: 'Crispy folded pancake with crushed peanuts & sweet corn.'
                 },
                 {
-                    word: 'DEBUGGING',
-                    hint: 'Hunting down that one sneaky missing semicolon.'
+                    word: 'PISANG GORENG',
+                    hint: 'Golden crispy deep-fried banana fritters for tea time.'
                 },
                 {
-                    word: 'WEBHOOK',
-                    hint: 'How your Xiaomi Band pushes live JSON automatically.'
+                    word: 'KUIH KETAYAP',
+                    hint: 'Green pandan crepe rolled with sweet grated coconut.'
                 },
                 {
-                    word: 'ALGORITHM',
-                    hint: 'Step-by-step logic that powers smart systems.'
+                    word: 'CEKODOK',
+                    hint: 'Warm, fluffy mashed banana fritter balls.'
                 },
                 {
-                    word: 'FRONTEND',
-                    hint: 'The visual interface users see and click.'
+                    word: 'BAHULU',
+                    hint: 'Light, golden traditional mini sponge cakes.'
                 },
                 {
-                    word: 'FIREWALL',
-                    hint: 'Digital shield protecting your server.'
-                }
-            ],
-            care: [{
-                    word: 'HYDRATE',
-                    hint: 'Take a sip of cool water right now.'
-                },
-                {
-                    word: 'STRETCH',
-                    hint: 'Roll your shoulders back and loosen your neck.'
-                },
-                {
-                    word: 'BREATHE',
-                    hint: 'Slow 4-second inhale, gentle 6-second exhale.'
-                },
-                {
-                    word: 'SUNLIGHT',
-                    hint: 'Natural afternoon energy without extra caffeine.'
-                },
-                {
-                    word: 'UNPLUG',
-                    hint: 'Step away from glowing screens before bed.'
-                },
-                {
-                    word: 'MINDFUL',
-                    hint: 'Staying calm and grounded in the present moment.'
-                },
-                {
-                    word: 'RESTFUL',
-                    hint: 'Deep, uninterrupted sleep recovery.'
+                    word: 'DODOL',
+                    hint: 'Chewy, sweet toffee-like traditional festive delicacy.'
                 }
             ]
         };
 
         const hmPackStyles = {
-            food: 'from-pink-500 to-amber-500',
-            tech: 'from-indigo-500 to-cyan-500',
-            care: 'from-emerald-500 to-teal-500'
+            all: 'from-fuchsia-500 to-indigo-500',
+            mains: 'from-pink-500 to-amber-500',
+            drinks: 'from-sky-400 to-cyan-500',
+            kuih: 'from-emerald-500 to-teal-500'
         };
 
-        let hmCurrentPack = 'food';
+        let hmCurrentPack = 'all';
         let hmTarget = {
             word: '',
             hint: ''
@@ -946,7 +1474,9 @@
         };
 
         window.rsStartHangman = function() {
-            const list = hmPacks[hmCurrentPack] || hmPacks.food;
+            const list = hmCurrentPack === 'all' ? [...hmPacks.mains, ...hmPacks.drinks, ...hmPacks.kuih] :
+                (hmPacks[hmCurrentPack] || hmPacks.mains);
+
             let pick;
             do {
                 pick = list[Math.floor(Math.random() * list.length)];
@@ -957,23 +1487,17 @@
             hmWrong = 0;
             hmFinished = false;
 
-            // Automatically reveal the first letter as a starter clue
             hmStarterLetter = hmTarget.word.trim().charAt(0);
-            if (hmStarterLetter) {
-                hmGuessed.add(hmStarterLetter);
-            }
+            if (hmStarterLetter) hmGuessed.add(hmStarterLetter);
 
             const wordParts = hmTarget.word.trim().split(/\s+/);
             const letterCount = hmTarget.word.replace(/\s+/g, '').length;
             const clueEl = document.getElementById('rs-hm-starter-clue');
             const metaEl = document.getElementById('rs-hm-word-meta');
-            if (clueEl) {
-                clueEl.textContent = `✨ Starter Clue: Starts with "${hmStarterLetter}"`;
-            }
-            if (metaEl) {
-                metaEl.textContent =
-                    `${wordParts.length} ${wordParts.length === 1 ? 'Word' : 'Words'} • ${letterCount} Letters`;
-            }
+            if (clueEl) clueEl.textContent =
+                `✨ Starter Clue: Starts with "${hmStarterLetter}" • Type A–Z on Keyboard`;
+            if (metaEl) metaEl.textContent =
+                `${wordParts.length} ${wordParts.length === 1 ? 'Word' : 'Words'} • ${letterCount} Letters`;
 
             const hintBox = document.getElementById('rs-hm-hint-box');
             const statusBox = document.getElementById('rs-hm-status');
@@ -1015,8 +1539,7 @@
             }
             if (text) {
                 text.textContent = remaining >= 4 ? `${remaining} / 6 Toasty` :
-                    remaining >= 1 ? `${remaining} / 6 Cooling` :
-                    '0 / 6 Iced!';
+                    remaining >= 1 ? `${remaining} / 6 Cooling` : '0 / 6 Iced!';
             }
             if (steamWrap) {
                 if (remaining === 0) {
@@ -1050,6 +1573,7 @@
                 kbEl.innerHTML = letters.map((l) => {
                     const used = hmGuessed.has(l);
                     const hit = used && hmTarget.word.includes(l);
+                    const flash = lastLetter === l ? 'scale-110 ring-2 ring-fuchsia-400' : '';
                     let cls =
                         'bg-white hover:bg-gradient-to-br hover:from-indigo-500 hover:to-fuchsia-500 hover:text-white hover:border-transparent text-slate-700 border-slate-200 shadow-sm hover:-translate-y-0.5';
                     if (hit) cls =
@@ -1057,7 +1581,7 @@
                     else if (used) cls = 'bg-slate-100 text-slate-300 border-slate-100';
 
                     return `<button type="button" ${used || hmFinished ? 'disabled' : ''} onclick="rsGuessLetter('${l}')"
-                        class="w-8 h-9 sm:w-9 sm:h-9 rounded-xl border text-xs font-extrabold transition ${cls}">
+                        class="w-8 h-9 sm:w-9 sm:h-9 rounded-xl border text-xs font-extrabold transition ${cls} ${flash}">
                         ${l}
                     </button>`;
                 }).join('');
@@ -1088,13 +1612,13 @@
                     statusBox.className =
                         'px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-emerald-50 to-cyan-50 border border-emerald-200 text-emerald-800';
                     statusBox.innerHTML =
-                        `<span>✨ Warm &amp; cozy! You nailed <strong>${hmTarget.word}</strong>!</span>
+                        `<span>✨ Warm &amp; cozy! You nailed <strong>${hmTarget.word}</strong>! <span class="text-[11px] font-semibold opacity-75">(Press Enter for next)</span></span>
                         <button type="button" onclick="rsStartHangman()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-extrabold hover:opacity-95 shadow-sm">Play Again</button>`;
                 } else {
                     statusBox.className =
                         'px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-amber-50 to-pink-50 border border-amber-200 text-amber-900';
                     statusBox.innerHTML =
-                        `<span>🧊 Cup went iced — the word was <strong>${hmTarget.word}</strong>. Brew another round?</span>
+                        `<span>🧊 Teh tarik went iced — it was <strong>${hmTarget.word}</strong>. <span class="text-[11px] font-semibold opacity-75">(Press Enter to retry)</span></span>
                         <button type="button" onclick="rsStartHangman()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-extrabold hover:opacity-95 shadow-sm">Fresh Cup</button>`;
                 }
             }
@@ -1102,284 +1626,1002 @@
             rsRenderHangman(letter);
         };
 
-        // ============================================================
-        // TAB 2: NEON SAKURA STRESS POP (TUNED PENTATONIC KEYS)
-        // ============================================================
-        let rsPopSoundOn = true;
-        let rsPoppedSet = new Set();
-        let rsCurrentPopScale = 'cmaj';
+        document.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+            const activeTag = document.activeElement?.tagName;
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || document
+                .activeElement?.isContentEditable) return;
 
-        const rsPopScales = {
-            // 2-octave C Major Pentatonic (C4 -> C6)
-            cmaj: {
+            const hmPanel = document.getElementById('rs-panel-hangman');
+            if (!hmPanel || hmPanel.classList.contains('hidden')) return;
+
+            if (hmFinished && e.key === 'Enter') {
+                e.preventDefault();
+                rsStartHangman();
+                return;
+            }
+            if (/^[a-zA-Z]$/.test(e.key)) {
+                e.preventDefault();
+                rsGuessLetter(e.key.toUpperCase());
+            }
+        });
+
+        // ============================================================
+        // TAB 2: AURA HARMONY (100% OFFLINE 3x7 INSTRUMENT + SONGBOOK)
+        // ============================================================
+        let rsHmnyInstrument = 'lyre';
+        let rsHmnySoundOn = true;
+        let rsHmnyNotesPlayed = 0;
+        let rsHmnyFollowSeq = [];
+        let rsHmnyFollowIdx = 0;
+        let rsHmnyFollowBpm = 104;
+        let rsHmnyPreviewTimer = null;
+
+        const rsHmnyRows = [{
+                clef: '𝄞',
+                octaveTag: 'High',
                 notes: [{
-                        name: 'C4',
-                        freq: 261.63
-                    }, {
-                        name: 'D4',
-                        freq: 293.66
-                    }, {
-                        name: 'E4',
-                        freq: 329.63
+                        key: 'Q',
+                        solfege: 'do',
+                        note: 'C5',
+                        freq: 523.25,
+                        sym: '①'
                     },
                     {
-                        name: 'G4',
-                        freq: 392.00
-                    }, {
-                        name: 'A4',
-                        freq: 440.00
+                        key: 'W',
+                        solfege: 're',
+                        note: 'D5',
+                        freq: 587.33,
+                        sym: '②'
                     },
                     {
-                        name: 'C5',
-                        freq: 523.25
-                    }, {
-                        name: 'D5',
-                        freq: 587.33
-                    }, {
-                        name: 'E5',
-                        freq: 659.25
+                        key: 'E',
+                        solfege: 'mi',
+                        note: 'E5',
+                        freq: 659.25,
+                        sym: '③'
                     },
                     {
-                        name: 'G5',
-                        freq: 783.99
-                    }, {
-                        name: 'A5',
-                        freq: 880.00
+                        key: 'R',
+                        solfege: 'fa',
+                        note: 'F5',
+                        freq: 698.46,
+                        sym: '④'
                     },
                     {
-                        name: 'C6',
-                        freq: 1046.50
+                        key: 'T',
+                        solfege: 'so',
+                        note: 'G5',
+                        freq: 783.99,
+                        sym: '⑤'
+                    },
+                    {
+                        key: 'Y',
+                        solfege: 'la',
+                        note: 'A5',
+                        freq: 880.00,
+                        sym: '⑥'
+                    },
+                    {
+                        key: 'U',
+                        solfege: 'ti',
+                        note: 'B5',
+                        freq: 987.77,
+                        sym: '⑦'
                     }
-                ],
-                wave: 'triangle'
+                ]
             },
-            // Japanese Hirajoshi Pentatonic (C, D, Eb, G, Ab)
-            hirajoshi: {
+            {
+                clef: '𝄡',
+                octaveTag: 'Mid',
                 notes: [{
-                        name: 'C4',
-                        freq: 261.63
-                    }, {
-                        name: 'D4',
-                        freq: 293.66
-                    }, {
-                        name: 'Eb4',
-                        freq: 311.13
+                        key: 'A',
+                        solfege: 'do',
+                        note: 'C4',
+                        freq: 261.63,
+                        sym: '1'
                     },
                     {
-                        name: 'G4',
-                        freq: 392.00
-                    }, {
-                        name: 'Ab4',
-                        freq: 415.30
+                        key: 'S',
+                        solfege: 're',
+                        note: 'D4',
+                        freq: 293.66,
+                        sym: '2'
                     },
                     {
-                        name: 'C5',
-                        freq: 523.25
-                    }, {
-                        name: 'D5',
-                        freq: 587.33
-                    }, {
-                        name: 'Eb5',
-                        freq: 622.25
+                        key: 'D',
+                        solfege: 'mi',
+                        note: 'E4',
+                        freq: 329.63,
+                        sym: '3'
                     },
                     {
-                        name: 'G5',
-                        freq: 783.99
-                    }, {
-                        name: 'Ab5',
-                        freq: 830.61
+                        key: 'F',
+                        solfege: 'fa',
+                        note: 'F4',
+                        freq: 349.23,
+                        sym: '4'
                     },
                     {
-                        name: 'C6',
-                        freq: 1046.50
+                        key: 'G',
+                        solfege: 'so',
+                        note: 'G4',
+                        freq: 392.00,
+                        sym: '5'
+                    },
+                    {
+                        key: 'H',
+                        solfege: 'la',
+                        note: 'A4',
+                        freq: 440.00,
+                        sym: '6'
+                    },
+                    {
+                        key: 'J',
+                        solfege: 'ti',
+                        note: 'B4',
+                        freq: 493.88,
+                        sym: '7'
                     }
-                ],
-                wave: 'sine'
+                ]
             },
-            // G Major Pentatonic Kalimba (G3 -> G5)
-            gkalimba: {
+            {
+                clef: '𝄢',
+                octaveTag: 'Low',
                 notes: [{
-                        name: 'G3',
-                        freq: 196.00
-                    }, {
-                        name: 'A3',
-                        freq: 220.00
-                    }, {
-                        name: 'B3',
-                        freq: 246.94
+                        key: 'Z',
+                        solfege: 'do',
+                        note: 'C3',
+                        freq: 130.81,
+                        sym: '1̣'
                     },
                     {
-                        name: 'D4',
-                        freq: 293.66
-                    }, {
-                        name: 'E4',
-                        freq: 329.63
+                        key: 'X',
+                        solfege: 're',
+                        note: 'D3',
+                        freq: 146.83,
+                        sym: '2̣'
                     },
                     {
-                        name: 'G4',
-                        freq: 392.00
-                    }, {
-                        name: 'A4',
-                        freq: 440.00
-                    }, {
-                        name: 'B4',
-                        freq: 493.88
+                        key: 'C',
+                        solfege: 'mi',
+                        note: 'E3',
+                        freq: 164.81,
+                        sym: '3̣'
                     },
                     {
-                        name: 'D5',
-                        freq: 587.33
-                    }, {
-                        name: 'E5',
-                        freq: 659.25
+                        key: 'V',
+                        solfege: 'fa',
+                        note: 'F3',
+                        freq: 174.61,
+                        sym: '4̣'
                     },
                     {
-                        name: 'G5',
-                        freq: 783.99
+                        key: 'B',
+                        solfege: 'so',
+                        note: 'G3',
+                        freq: 196.00,
+                        sym: '5̣'
+                    },
+                    {
+                        key: 'N',
+                        solfege: 'la',
+                        note: 'A3',
+                        freq: 220.00,
+                        sym: '6̣'
+                    },
+                    {
+                        key: 'M',
+                        solfege: 'ti',
+                        note: 'B3',
+                        freq: 246.94,
+                        sym: '7̣'
                     }
-                ],
-                wave: 'sine'
+                ]
+            }
+        ];
+
+        const rsHmnyKeyMap = {};
+        const rsHmnyPitchToKey = {};
+        rsHmnyRows.forEach((row) => {
+            row.notes.forEach((n) => {
+                rsHmnyKeyMap[n.key] = n;
+                rsHmnyPitchToKey[n.note] = n.key;
+            });
+        });
+
+        function rsParseTimedNotation(notationStr) {
+            const tokens = String(notationStr || '').trim().split(/[\s,]+/).filter(Boolean);
+            const steps = [];
+
+            tokens.forEach((tok) => {
+                if (tok === '|') {
+                    steps.push({
+                        rest: true,
+                        beats: 0.5
+                    });
+                    return;
+                }
+                const parts = tok.split(':');
+                const sym = parts[0].toUpperCase();
+                const rawBeats = parts[1] ? parseFloat(parts[1]) : 1;
+                const beats = isNaN(rawBeats) ? 1 : Math.min(4, Math.max(0.25, rawBeats));
+                const cue = parts[2] ? parts[2].replace(/[_]+/g, ' ').trim() : '';
+
+                if (sym === '_' || sym === '-' || sym === 'REST') {
+                    steps.push({
+                        rest: true,
+                        beats
+                    });
+                    return;
+                }
+
+                const key = rsHmnyPitchToKey[sym] || (rsHmnyKeyMap[sym] ? sym : null);
+                if (key) steps.push({
+                    key,
+                    beats,
+                    cue
+                });
+            });
+
+            return steps;
+        }
+
+        const rsHmnyThemes = {
+            lyre: {
+                name: 'Celtic Lyre',
+                badge: '🪶 Celtic Lyre',
+                badgeCls: 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200',
+                svg: `<svg viewBox="0 0 420 260" class="w-full h-full max-w-[440px]" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M125 225 C95 160, 82 82, 130 34 C148 16, 174 26, 166 52 C158 76, 134 90, 146 168" stroke="#6ee7b7" stroke-width="7" stroke-linecap="round"/>
+                    <path d="M295 225 C325 160, 338 82, 290 34 C272 16, 246 26, 254 52 C262 76, 286 90, 274 168" stroke="#6ee7b7" stroke-width="7" stroke-linecap="round"/>
+                    <path d="M115 222 Q210 250 305 222 Q285 180 210 185 Q135 180 115 222 Z" fill="#10b981" fill-opacity="0.28" stroke="#a7f3d0" stroke-width="4"/>
+                    <line x1="138" y1="48" x2="282" y2="48" stroke="#fde68a" stroke-width="5" stroke-linecap="round"/>
+                    <line x1="168" y1="50" x2="168" y2="195" stroke="#d1fae5" stroke-width="1.6"/>
+                    <line x1="185" y1="50" x2="185" y2="192" stroke="#d1fae5" stroke-width="1.6"/>
+                    <line x1="202" y1="50" x2="202" y2="190" stroke="#d1fae5" stroke-width="1.6"/>
+                    <line x1="218" y1="50" x2="218" y2="190" stroke="#d1fae5" stroke-width="1.6"/>
+                    <line x1="235" y1="50" x2="235" y2="192" stroke="#d1fae5" stroke-width="1.6"/>
+                    <line x1="252" y1="50" x2="252" y2="195" stroke="#d1fae5" stroke-width="1.6"/>
+                    <circle cx="210" cy="212" r="14" stroke="#fde68a" stroke-width="2.5"/>
+                </svg>`
+            },
+            piano: {
+                name: 'Warm Piano',
+                badge: '🎹 Warm Piano',
+                badgeCls: 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200',
+                svg: `<svg viewBox="0 0 460 260" class="w-full h-full max-w-[460px]" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M60 190 L60 72 C60 32, 165 24, 210 68 C242 100, 295 86, 345 104 C395 122, 412 152, 410 190 Z" fill="#fbbf24" fill-opacity="0.16" stroke="#fde68a" stroke-width="4"/>
+                    <rect x="60" y="190" width="350" height="36" rx="6" fill="#fffbeb" fill-opacity="0.22" stroke="#fde68a" stroke-width="3"/>
+                    <rect x="92" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="116" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="158" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="182" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="206" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="250" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="274" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="316" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <rect x="340" y="190" width="14" height="22" rx="2" fill="#fde68a" fill-opacity="0.55"/>
+                    <path d="M90 128 Q185 88 265 130 T415 112" stroke="#fde68a" stroke-width="2" stroke-dasharray="6 6" opacity="0.6"/>
+                    <text x="118" y="116" fill="#fde68a" font-family="Georgia, serif" font-style="italic" font-size="42" opacity="0.55">𝄞</text>
+                </svg>`
+            },
+            kalimba: {
+                name: 'Wood Kalimba',
+                badge: '🪵 Wood Kalimba',
+                badgeCls: 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-900 border border-amber-300',
+                svg: `<svg viewBox="0 0 420 260" class="w-full h-full max-w-[420px]" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="108" y="20" width="204" height="222" rx="34" fill="#ea580c" fill-opacity="0.22" stroke="#fdba74" stroke-width="5"/>
+                    <circle cx="210" cy="172" r="34" fill="#1c0d07" fill-opacity="0.65" stroke="#fed7aa" stroke-width="3.5"/>
+                    <circle cx="210" cy="172" r="42" stroke="#fdba74" stroke-width="1.5" stroke-dasharray="5 5"/>
+                    <line x1="126" y1="62" x2="294" y2="62" stroke="#fed7aa" stroke-width="5" stroke-linecap="round"/>
+                    <rect x="142" y="42" width="7" height="72" rx="3.5" fill="#fed7aa" fill-opacity="0.65"/>
+                    <rect x="158" y="42" width="7" height="84" rx="3.5" fill="#fed7aa" fill-opacity="0.7"/>
+                    <rect x="174" y="42" width="7" height="96" rx="3.5" fill="#fed7aa" fill-opacity="0.75"/>
+                    <rect x="190" y="42" width="7" height="106" rx="3.5" fill="#fed7aa" fill-opacity="0.8"/>
+                    <rect x="206" y="42" width="8" height="114" rx="4" fill="#fde68a" fill-opacity="0.9"/>
+                    <rect x="223" y="42" width="7" height="106" rx="3.5" fill="#fed7aa" fill-opacity="0.8"/>
+                    <rect x="239" y="42" width="7" height="96" rx="3.5" fill="#fed7aa" fill-opacity="0.75"/>
+                    <rect x="255" y="42" width="7" height="84" rx="3.5" fill="#fed7aa" fill-opacity="0.7"/>
+                    <rect x="271" y="42" width="7" height="72" rx="3.5" fill="#fed7aa" fill-opacity="0.65"/>
+                </svg>`
+            },
+            koto: {
+                name: 'Japanese Koto',
+                badge: '🌸 Japanese Koto',
+                badgeCls: 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-pink-50 text-pink-700 border border-pink-200',
+                svg: `<svg viewBox="0 0 480 260" class="w-full h-full max-w-[480px]" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="385" cy="58" r="32" fill="#fbcfe8" fill-opacity="0.22" stroke="#f9a8d4" stroke-width="2"/>
+                    <path d="M26 104 Q240 82 454 104 L446 176 Q240 198 34 176 Z" fill="#db2777" fill-opacity="0.2" stroke="#f9a8d4" stroke-width="4"/>
+                    <line x1="44" y1="114" x2="436" y2="114" stroke="#fbcfe8" stroke-width="1.5"/>
+                    <line x1="42" y1="126" x2="438" y2="126" stroke="#fbcfe8" stroke-width="1.5"/>
+                    <line x1="40" y1="138" x2="440" y2="138" stroke="#fbcfe8" stroke-width="1.5"/>
+                    <line x1="42" y1="150" x2="438" y2="150" stroke="#fbcfe8" stroke-width="1.5"/>
+                    <line x1="44" y1="162" x2="436" y2="162" stroke="#fbcfe8" stroke-width="1.5"/>
+                    <polygon points="150,118 158,108 166,118" fill="#fde68a" fill-opacity="0.8"/>
+                    <polygon points="196,130 204,120 212,130" fill="#fde68a" fill-opacity="0.8"/>
+                    <polygon points="244,142 252,132 260,142" fill="#fde68a" fill-opacity="0.8"/>
+                    <polygon points="292,154 300,144 308,154" fill="#fde68a" fill-opacity="0.8"/>
+                    <polygon points="338,166 346,156 354,166" fill="#fde68a" fill-opacity="0.8"/>
+                </svg>`
             }
         };
 
-        const rsBubblePastels = [
-            'from-pink-300 via-fuchsia-400 to-purple-500 border-pink-200/80',
-            'from-sky-300 via-cyan-400 to-indigo-500 border-cyan-200/80',
-            'from-violet-300 via-purple-400 to-fuchsia-500 border-violet-200/80',
-            'from-emerald-300 via-teal-400 to-cyan-500 border-emerald-200/80',
-            'from-amber-200 via-rose-300 to-pink-500 border-amber-200/80'
-        ];
+        const rsHmnyPresets = {
+            twinkle: {
+                title: 'Twinkle Twinkle Little Star',
+                section: 'Opening Verse',
+                instrument: 'kalimba',
+                bpm: 112,
+                tip: 'Hold every 7th note for 2 beats.',
+                notation: 'C4:1:Twin- C4:1:kle G4:1:lit- G4:1:tle A4:1:star A4:1:how G4:2:I F4:1:won- F4:1:der E4:1:what E4:1:you D4:1:are D4:1:— C4:2:!'
+            },
+            rasasayang: {
+                title: 'Rasa Sayang',
+                section: 'Main Chorus',
+                instrument: 'lyre',
+                bpm: 118,
+                tip: 'Bouncy Malaysian folk swing.',
+                notation: 'C4:0.5:Ra- E4:0.5:sa G4:1:sa- G4:0.5:yang A4:0.5:hey G4:1.5:ra- _:0.5 F4:0.5:sa E4:0.5:sa- D4:0.5:yang E4:0.5:sa- F4:1:yang F4:0.5:eh G4:0.5:li- F4:1:hat E4:0.5:non- D4:0.5:a C4:2:jauh'
+            },
+            canon: {
+                title: 'Canon in D (C-Major)',
+                section: 'Main Theme',
+                instrument: 'lyre',
+                bpm: 86,
+                tip: 'Slow flowing harp pulse.',
+                notation: 'E5:1.5:1 D5:0.5:2 C5:1.5:3 B4:0.5:4 A4:1.5:1 G4:0.5:2 A4:1:3 B4:1:4 C5:1:1 G4:0.5:2 A4:0.5:3 E4:1:4 F4:1:1 C4:1:2 F4:1:3 G4:2:4'
+            },
+            spirited: {
+                title: 'Always With Me (Spirited Away)',
+                section: 'Main Chorus',
+                instrument: 'koto',
+                bpm: 126,
+                tip: 'Gentle 3/4 waltz feel.',
+                notation: 'C4:0.5:1 D4:0.5:2 E4:1:3 C4:1:1 G4:2:2-3 E4:1:1 D4:1:2 G4:2:3 D4:1:1 C4:1:2 A3:2:3 E4:1:1 D4:1:2 C4:1.5:3 D4:0.5:& E4:1:1 F4:1:2 G4:2:3'
+            },
+            birthday: {
+                title: 'Happy Birthday',
+                section: 'Full Verse',
+                instrument: 'piano',
+                bpm: 116,
+                tip: 'Quick double pickup on G4.',
+                notation: 'G4:0.75:Hap- G4:0.25:py A4:1:Birth- G4:1:day C5:1:to B4:2:you _:0.5 G4:0.75:Hap- G4:0.25:py A4:1:Birth- G4:1:day D5:1:to C5:2:you'
+            },
+            ode: {
+                title: 'Ode to Joy (Beethoven)',
+                section: 'Main Theme',
+                instrument: 'piano',
+                bpm: 120,
+                tip: 'Warm, steady phrasing.',
+                notation: 'E4:1:1 E4:1:2 F4:1:3 G4:1:4 G4:1:1 F4:1:2 E4:1:3 D4:1:4 C4:1:1 C4:1:2 D4:1:3 E4:1:4 E4:1.5:1 D4:0.5:2 D4:2:3-4'
+            }
+        };
 
-        function rsGetBubbleNote(index) {
-            const scale = rsPopScales[rsCurrentPopScale] || rsPopScales.cmaj;
-            // Map rows bottom-to-top and columns left-to-right so every orb has a distinct key
-            const rowFromBottom = 4 - Math.floor(index / 5);
-            const col = index % 5;
-            const noteIdx = Math.min(scale.notes.length - 1, rowFromBottom + col * 2 > scale.notes.length - 1 ?
-                (rowFromBottom * 2 + col) % scale.notes.length :
-                (rowFromBottom + col) % scale.notes.length);
-            return scale.notes[noteIdx];
-        }
-
-        function rsPlayPopNote(index) {
-            if (!rsPopSoundOn) return;
+        function rsPlayHarmonySynth(freq, beats = 1) {
+            if (!rsHmnySoundOn) return;
             try {
                 const ctx = rsGetAudioCtx();
                 if (!ctx) return;
                 const now = ctx.currentTime;
-                const scale = rsPopScales[rsCurrentPopScale] || rsPopScales.cmaj;
-                const note = rsGetBubbleNote(index);
+                const sustain = Math.min(2.2, Math.max(0.75, beats * 0.95));
 
-                // 1. Crisp musical pentatonic bell/kalimba tone
-                const toneOsc = ctx.createOscillator();
-                const toneGain = ctx.createGain();
-                toneOsc.type = scale.wave;
-                toneOsc.frequency.setValueAtTime(note.freq, now);
-                toneGain.gain.setValueAtTime(0.001, now);
-                toneGain.gain.exponentialRampToValueAtTime(0.15, now + 0.012);
-                toneGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.42);
-                toneOsc.connect(toneGain);
-                toneGain.connect(ctx.destination);
-                toneOsc.start(now);
-                toneOsc.stop(now + 0.45);
+                if (rsHmnyInstrument === 'lyre') {
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(Math.min(4800, freq * 6), now);
+                    filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.8), now + 0.85 * sustain);
 
-                // 2. Soft harmonic overtone shimmer (octave up)
-                const overOsc = ctx.createOscillator();
-                const overGain = ctx.createGain();
-                overOsc.type = 'sine';
-                overOsc.frequency.setValueAtTime(note.freq * 2, now);
-                overGain.gain.setValueAtTime(0.001, now);
-                overGain.gain.exponentialRampToValueAtTime(0.045, now + 0.01);
-                overGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
-                overOsc.connect(overGain);
-                overGain.connect(ctx.destination);
-                overOsc.start(now);
-                overOsc.stop(now + 0.24);
+                    const master = ctx.createGain();
+                    master.gain.setValueAtTime(0.0008, now);
+                    master.gain.exponentialRampToValueAtTime(0.18, now + 0.009);
+                    master.gain.exponentialRampToValueAtTime(0.0008, now + 1.2 * sustain);
 
-                // 3. Subtle tactile bubble "pop" click at attack
-                const popOsc = ctx.createOscillator();
-                const popGain = ctx.createGain();
-                popOsc.type = 'sine';
-                popOsc.frequency.setValueAtTime(note.freq * 1.4, now);
-                popOsc.frequency.exponentialRampToValueAtTime(note.freq * 0.5, now + 0.045);
-                popGain.gain.setValueAtTime(0.09, now);
-                popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-                popOsc.connect(popGain);
-                popGain.connect(ctx.destination);
-                popOsc.start(now);
-                popOsc.stop(now + 0.055);
+                    const osc1 = ctx.createOscillator();
+                    osc1.type = 'triangle';
+                    osc1.frequency.setValueAtTime(freq, now);
+
+                    const osc2 = ctx.createOscillator();
+                    const g2 = ctx.createGain();
+                    osc2.type = 'sine';
+                    osc2.frequency.setValueAtTime(freq * 2, now);
+                    g2.gain.setValueAtTime(0.24, now);
+
+                    osc1.connect(filter);
+                    osc2.connect(g2);
+                    g2.connect(filter);
+                    filter.connect(master);
+                    master.connect(ctx.destination);
+
+                    osc1.start(now);
+                    osc2.start(now);
+                    osc1.stop(now + 1.25 * sustain);
+                    osc2.stop(now + 1.25 * sustain);
+                } else if (rsHmnyInstrument === 'piano') {
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(Math.min(5200, freq * 7), now);
+                    filter.frequency.exponentialRampToValueAtTime(Math.max(500, freq * 2.2), now + 0.95 * sustain);
+
+                    const master = ctx.createGain();
+                    master.gain.setValueAtTime(0.0008, now);
+                    master.gain.exponentialRampToValueAtTime(0.20, now + 0.006);
+                    master.gain.exponentialRampToValueAtTime(0.08, now + 0.25 * sustain);
+                    master.gain.exponentialRampToValueAtTime(0.0008, now + 1.4 * sustain);
+
+                    [{
+                            mult: 1,
+                            type: 'sine',
+                            vol: 1.0
+                        },
+                        {
+                            mult: 2,
+                            type: 'triangle',
+                            vol: 0.30
+                        },
+                        {
+                            mult: 3,
+                            type: 'sine',
+                            vol: 0.09
+                        }
+                    ].forEach((h) => {
+                        const o = ctx.createOscillator();
+                        const g = ctx.createGain();
+                        o.type = h.type;
+                        o.frequency.setValueAtTime(freq * h.mult, now);
+                        g.gain.setValueAtTime(h.vol, now);
+                        o.connect(g);
+                        g.connect(filter);
+                        o.start(now);
+                        o.stop(now + 1.45 * sustain);
+                    });
+
+                    filter.connect(master);
+                    master.connect(ctx.destination);
+                } else if (rsHmnyInstrument === 'kalimba') {
+                    const body = ctx.createOscillator();
+                    const bodyGain = ctx.createGain();
+                    body.type = 'sine';
+                    body.frequency.setValueAtTime(freq, now);
+                    bodyGain.gain.setValueAtTime(0.0008, now);
+                    bodyGain.gain.exponentialRampToValueAtTime(0.22, now + 0.007);
+                    bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.95 * sustain);
+                    body.connect(bodyGain);
+                    bodyGain.connect(ctx.destination);
+                    body.start(now);
+                    body.stop(now + 1.0 * sustain);
+
+                    const tine = ctx.createOscillator();
+                    const tineGain = ctx.createGain();
+                    tine.type = 'triangle';
+                    tine.frequency.setValueAtTime(freq * 2.92, now);
+                    tineGain.gain.setValueAtTime(0.0008, now);
+                    tineGain.gain.exponentialRampToValueAtTime(0.055, now + 0.004);
+                    tineGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.11);
+                    tine.connect(tineGain);
+                    tineGain.connect(ctx.destination);
+                    tine.start(now);
+                    tine.stop(now + 0.13);
+                } else {
+                    const osc = ctx.createOscillator();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq * 0.985, now);
+                    osc.frequency.exponentialRampToValueAtTime(freq, now + 0.032);
+
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.Q.value = 3.0;
+                    filter.frequency.setValueAtTime(Math.min(5400, freq * 6.5), now);
+                    filter.frequency.exponentialRampToValueAtTime(Math.max(380, freq * 1.4), now + 0.65 * sustain);
+
+                    const gain = ctx.createGain();
+                    gain.gain.setValueAtTime(0.0008, now);
+                    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.006);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15 * sustain);
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 1.2 * sustain);
+                }
             } catch (e) {}
         }
 
-        window.rsSetPopScale = function(scaleKey) {
-            rsCurrentPopScale = scaleKey;
-            rsResetBubbles();
-        };
+        function rsSpawnHarmonyParticles(padEl) {
+            const stage = document.getElementById('rs-hmny-stage');
+            const fxLayer = document.getElementById('rs-hmny-fx-layer');
+            if (!stage || !fxLayer || !padEl) return;
 
-        window.rsTogglePopSound = function() {
-            rsPopSoundOn = !rsPopSoundOn;
-            const btn = document.getElementById('rs-bubble-sound-btn');
-            if (btn) btn.textContent = rsPopSoundOn ? '🔊 Sound On' : '🔇 Sound Off';
-        };
+            const stageRect = stage.getBoundingClientRect();
+            const padRect = padEl.getBoundingClientRect();
+            const cx = padRect.left - stageRect.left + padRect.width / 2;
+            const cy = padRect.top - stageRect.top + padRect.height / 2;
 
-        window.rsResetBubbles = function() {
-            rsPoppedSet = new Set();
-            const grid = document.getElementById('rs-bubble-grid');
-            const status = document.getElementById('rs-bubble-status');
-            const countEl = document.getElementById('rs-bubble-count');
-            if (status) status.classList.add('hidden');
-            if (countEl) countEl.textContent = '0 / 25 Popped';
+            const ripple = document.createElement('span');
+            ripple.className = 'rs-hmny-ripple';
+            ripple.style.left = cx + 'px';
+            ripple.style.top = cy + 'px';
+            fxLayer.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 580);
+
+            for (let i = 0; i < 3; i++) {
+                const p = document.createElement('span');
+                p.className = 'rs-hmny-particle';
+                p.style.left = (cx + (Math.random() - 0.5) * 18) + 'px';
+                p.style.top = (cy + (Math.random() - 0.5) * 12) + 'px';
+
+                p.style.setProperty('--p-dx', ((Math.random() - 0.5) * 70).toFixed(1) + 'px');
+                p.style.setProperty('--p-dy', (-52 - Math.random() * 48).toFixed(1) + 'px');
+                p.style.setProperty('--p-rot0', ((Math.random() - 0.5) * 30).toFixed(0) + 'deg');
+                p.style.setProperty('--p-rot1', ((Math.random() - 0.5) * 95).toFixed(0) + 'deg');
+                p.style.setProperty('--p-dur', (0.85 + Math.random() * 0.45).toFixed(2) + 's');
+
+                if (rsHmnyInstrument === 'lyre') {
+                    const col = i % 2 === 0 ? '#6ee7b7' : '#fde68a';
+                    p.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <path d="M20 4C13 4 7 9 5 18C12 17 18 12 20 4Z" fill="${col}" fill-opacity="0.88"/>
+                        <path d="M4 20L15 9" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>
+                    </svg>`;
+                } else if (rsHmnyInstrument === 'piano') {
+                    const glyphs = ['♪', '♫', '♬', '𝄞'];
+                    p.textContent = glyphs[Math.floor(Math.random() * glyphs.length)];
+                    p.style.fontFamily = 'Georgia, "Times New Roman", serif';
+                    p.style.fontStyle = 'italic';
+                    p.style.fontWeight = '700';
+                    p.style.fontSize = (16 + Math.floor(Math.random() * 8)) + 'px';
+                    p.style.color = i % 2 === 0 ? '#fde68a' : '#fffbeb';
+                    p.style.textShadow = '0 0 10px rgba(251, 191, 36, 0.85)';
+                } else if (rsHmnyInstrument === 'kalimba') {
+                    const icons = ['✦', '✧', '❖'];
+                    p.textContent = icons[i % icons.length];
+                    p.style.fontSize = (13 + Math.floor(Math.random() * 7)) + 'px';
+                    p.style.color = i % 2 === 0 ? '#fdba74' : '#fde047';
+                    p.style.textShadow = '0 0 12px rgba(251, 146, 60, 0.9)';
+                } else {
+                    const col = i % 2 === 0 ? '#f9a8d4' : '#fbcfe8';
+                    p.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M12 3C16.5 6 19 11.5 16 17C14 19.5 12 21 12 21C12 21 10 19.5 8 17C5 11.5 7.5 6 12 3Z" fill="${col}" fill-opacity="0.92"/>
+                        <path d="M12 3L11.3 6.2L12.7 6.2Z" fill="#db2777" fill-opacity="0.45"/>
+                    </svg>`;
+                }
+
+                fxLayer.appendChild(p);
+                setTimeout(() => p.remove(), 1350);
+            }
+        }
+
+        function rsRenderHarmonyGrid() {
+            const grid = document.getElementById('rs-hmny-grid');
             if (!grid) return;
 
-            let html = '';
-            for (let i = 0; i < 25; i++) {
-                const colorCls = rsBubblePastels[(i + Math.floor(i / 5)) % rsBubblePastels.length];
-                const note = rsGetBubbleNote(i);
-                html += `<button type="button" id="rs-bub-${i}" onclick="rsPopBubble(${i})" title="Note: ${note.name}"
-                    class="rs-orb aspect-square rounded-full bg-gradient-to-br ${colorCls} border-2 hover:scale-105 active:scale-90 transition duration-150 flex items-center justify-center relative cursor-pointer">
-                    <span class="w-3.5 h-2 rounded-full bg-white/75 -rotate-45 absolute top-2.5 left-2.5 pointer-events-none"></span>
-                    <span class="text-[10px] font-extrabold text-white/85 drop-shadow pointer-events-none">${note.name}</span>
-                </button>`;
+            grid.innerHTML = rsHmnyRows.map((row) => {
+                const padsHtml = row.notes.map((n) => `
+                    <button type="button" id="rs-hmny-pad-${n.key}" data-hmny-key="${n.key}"
+                        onpointerdown="rsTriggerHarmonyKey('${n.key}')"
+                        class="rs-hmny-pad">
+                        <span class="rs-hmny-keycap">${n.key}</span>
+                        <span class="text-xs sm:text-sm font-black leading-none">${n.sym}</span>
+                        <span class="text-[10px] font-extrabold opacity-80 leading-tight mt-0.5">${n.solfege}</span>
+                    </button>
+                `).join('');
+
+                return `
+                    <div class="rs-hmny-staff-row">
+                        <div class="flex flex-col items-center justify-center text-white/75 select-none">
+                            <span class="text-lg leading-none">${row.clef}</span>
+                            <span class="text-[8px] font-bold uppercase tracking-wider opacity-75">${row.octaveTag}</span>
+                        </div>
+                        ${padsHtml}
+                    </div>
+                `;
+            }).join('');
+
+            rsUpdateHarmonyGuideHighlight();
+        }
+
+        window.rsSetHarmonyInstrument = function(instKey) {
+            if (!rsHmnyThemes[instKey]) return;
+            rsHmnyInstrument = instKey;
+
+            const stage = document.getElementById('rs-hmny-stage');
+            const bgArt = document.getElementById('rs-hmny-bg-art');
+            const label = document.getElementById('rs-hmny-active-label');
+            const theme = rsHmnyThemes[instKey];
+
+            if (stage) stage.className =
+                `rs-hmny-stage rs-hmny-theme-${instKey} p-5 sm:p-7 shadow-xl flex flex-col justify-between`;
+            if (bgArt) bgArt.innerHTML = theme.svg;
+            if (label) {
+                label.textContent = theme.badge;
+                label.className = theme.badgeCls;
             }
-            grid.innerHTML = html;
+
+            document.querySelectorAll('.rs-hmny-inst-btn').forEach((btn) => {
+                const key = btn.getAttribute('data-hmny-inst');
+                btn.className = key === instKey ? `rs-hmny-inst-btn is-active-${key}` :
+                    'rs-hmny-inst-btn';
+            });
         };
 
-        window.rsPopBubble = function(index) {
-            if (rsPoppedSet.has(index)) return;
-            rsPoppedSet.add(index);
-            rsPlayPopNote(index);
-
-            const note = rsGetBubbleNote(index);
-            const el = document.getElementById('rs-bub-' + index);
-            if (el) {
-                el.className =
-                    'aspect-square rounded-full bg-white/5 border border-dashed border-fuchsia-300/35 flex flex-col items-center justify-center text-fuchsia-300/80 text-xs font-bold rs-bubble-popped cursor-default';
-                el.innerHTML = `<span>✦</span><span class="text-[9px] text-indigo-300/70">${note.name}</span>`;
-                el.disabled = true;
-            }
-
-            const countEl = document.getElementById('rs-bubble-count');
-            if (countEl) countEl.textContent = `${rsPoppedSet.size} / 25 Popped`;
-
-            if (rsPoppedSet.size === 25) {
-                rsAddBreak();
-                rsPlayVictoryChord();
-                const status = document.getElementById('rs-bubble-status');
-                if (status) status.classList.remove('hidden');
-            }
+        window.rsToggleHarmonySound = function() {
+            rsHmnySoundOn = !rsHmnySoundOn;
+            const btn = document.getElementById('rs-hmny-sound-btn');
+            if (btn) btn.textContent = rsHmnySoundOn ? '🔊 Sound On' : '🔇 Sound Off';
         };
 
+        function rsAdvancePastRests() {
+            while (rsHmnyFollowIdx < rsHmnyFollowSeq.length && rsHmnyFollowSeq[rsHmnyFollowIdx].rest) {
+                rsHmnyFollowIdx++;
+            }
+        }
+
+        window.rsTriggerHarmonyKey = function(keyChar, fromPreview = false, beats = 1, activeCue = '') {
+            const k = String(keyChar || '').toUpperCase();
+            const noteObj = rsHmnyKeyMap[k];
+            if (!noteObj) return;
+
+            rsPlayHarmonySynth(noteObj.freq, beats);
+
+            const pad = document.getElementById('rs-hmny-pad-' + k);
+            if (pad) {
+                pad.classList.add('is-pressed');
+                rsSpawnHarmonyParticles(pad);
+                clearTimeout(pad._pressTimer);
+                pad._pressTimer = setTimeout(() => pad.classList.remove('is-pressed'), 160);
+            }
+
+            let cueText = activeCue;
+            if (!fromPreview && rsHmnyFollowSeq.length > 0 && rsHmnyFollowIdx < rsHmnyFollowSeq.length) {
+                rsAdvancePastRests();
+                const currentStep = rsHmnyFollowSeq[rsHmnyFollowIdx];
+                if (currentStep && !currentStep.rest && currentStep.key === k) {
+                    if (!cueText && currentStep.cue) cueText = currentStep.cue;
+                    rsHmnyFollowIdx++;
+                    rsAdvancePastRests();
+                    if (rsHmnyFollowIdx >= rsHmnyFollowSeq.length) {
+                        rsAddBreak();
+                        setTimeout(rsPlayVictoryChord, 220);
+                    }
+                    rsUpdateHarmonyGuideHighlight();
+                }
+            }
+
+            rsHmnyNotesPlayed++;
+            const countEl = document.getElementById('rs-hmny-notes-count');
+            const nowEl = document.getElementById('rs-hmny-now-playing');
+            if (countEl) countEl.textContent = `♪ ${rsHmnyNotesPlayed} Notes Played`;
+            if (nowEl) {
+                const cueSuffix = cueText ? ` • "${cueText}"` : '';
+                nowEl.textContent =
+                    `♪ ${rsHmnyThemes[rsHmnyInstrument].name} • Key [${k}] (${noteObj.solfege} / ${noteObj.note})${cueSuffix}`;
+            }
+            if (rsHmnyNotesPlayed % 24 === 0 && !fromPreview) rsAddBreak();
+        };
+
+        function rsUpdateHarmonyGuideHighlight() {
+            document.querySelectorAll('.rs-hmny-pad.is-guide-next').forEach((el) => el.classList.remove(
+                'is-guide-next'));
+
+            const keysWrap = document.getElementById('rs-hmny-follow-keys');
+            if (!keysWrap || rsHmnyFollowSeq.length === 0) return;
+
+            const current = rsHmnyFollowIdx < rsHmnyFollowSeq.length ? rsHmnyFollowSeq[rsHmnyFollowIdx] : null;
+            if (current && !current.rest) {
+                const targetPad = document.getElementById('rs-hmny-pad-' + current.key);
+                if (targetPad) targetPad.classList.add('is-guide-next');
+            }
+
+            keysWrap.innerHTML = rsHmnyFollowSeq.map((step, idx) => {
+                if (step.rest)
+                return `<span class="px-1 text-[11px] font-black text-white/40 select-none self-center">|</span>`;
+                let cls = 'bg-white/10 text-white/80 border-white/15';
+                if (idx < rsHmnyFollowIdx) cls = 'bg-emerald-400/25 text-emerald-200 border-emerald-400/40';
+                else if (idx === rsHmnyFollowIdx) cls =
+                    'bg-amber-300 text-slate-950 border-amber-200 font-black scale-105 shadow';
+                const cue = step.beats <= 0.6 ? '·' : (step.beats >= 1.5 ? '—' : '');
+                const subLabel = step.cue ?
+                    `<span class="block text-[8px] leading-tight opacity-85 font-semibold tracking-tight">${rsEscapeHtml(step.cue)}</span>` :
+                    '';
+                return `<span class="inline-flex flex-col items-center px-2 py-0.5 rounded-md border text-[10px] font-bold transition ${cls}" title="${step.beats} beat(s)">
+                    <span>${step.key}${cue}</span>
+                    ${subLabel}
+                </span>`;
+            }).join('') + (rsHmnyFollowIdx >= rsHmnyFollowSeq.length ?
+                '<span class="ml-1.5 text-[10px] font-extrabold text-emerald-300 self-center">✨ Song Complete!</span>' :
+                '');
+        }
+
+        window.rsLoadPresetSong = function(presetId) {
+            const song = rsHmnyPresets[presetId];
+            if (!song) return;
+
+            rsStopHarmonyPreview();
+            const cleanSteps = rsParseTimedNotation(song.notation);
+            if (cleanSteps.length === 0) return;
+
+            if (song.instrument && rsHmnyThemes[song.instrument]) rsSetHarmonyInstrument(song.instrument);
+
+            rsHmnyFollowSeq = cleanSteps;
+            rsHmnyFollowIdx = 0;
+            rsHmnyFollowBpm = song.bpm || 104;
+            rsAdvancePastRests();
+
+            const bar = document.getElementById('rs-hmny-follow-bar');
+            const titleEl = document.getElementById('rs-hmny-follow-title');
+            const tipEl = document.getElementById('rs-hmny-follow-tip');
+            if (titleEl) titleEl.textContent = `${song.title} • [${song.section}] • ${rsHmnyFollowBpm} BPM`;
+            if (tipEl) tipEl.textContent = song.tip ? `(${song.tip})` : '';
+            if (bar) bar.classList.remove('hidden');
+
+            rsUpdateHarmonyGuideHighlight();
+        };
+
+        window.rsResetHarmonyFollow = function() {
+            rsStopHarmonyPreview();
+            rsHmnyFollowIdx = 0;
+            rsAdvancePastRests();
+            rsUpdateHarmonyGuideHighlight();
+        };
+
+        window.rsClearHarmonyFollow = function() {
+            rsStopHarmonyPreview();
+            rsHmnyFollowSeq = [];
+            rsHmnyFollowIdx = 0;
+            const bar = document.getElementById('rs-hmny-follow-bar');
+            if (bar) bar.classList.add('hidden');
+            rsUpdateHarmonyGuideHighlight();
+        };
+
+        function rsStopHarmonyPreview() {
+            if (rsHmnyPreviewTimer) {
+                clearTimeout(rsHmnyPreviewTimer);
+                rsHmnyPreviewTimer = null;
+            }
+            const btn = document.getElementById('rs-hmny-preview-btn');
+            if (btn) btn.textContent = '▶ Auto Preview';
+        }
+
+        window.rsToggleHarmonyPreview = function() {
+            if (rsHmnyPreviewTimer) {
+                rsStopHarmonyPreview();
+                return;
+            }
+            if (rsHmnyFollowSeq.length === 0) return;
+            if (rsHmnyFollowIdx >= rsHmnyFollowSeq.length) rsHmnyFollowIdx = 0;
+
+            const btn = document.getElementById('rs-hmny-preview-btn');
+            if (btn) btn.textContent = '⏹ Stop';
+
+            const beatMs = 60000 / rsHmnyFollowBpm;
+
+            const scheduleNext = () => {
+                if (rsHmnyFollowIdx >= rsHmnyFollowSeq.length) {
+                    rsStopHarmonyPreview();
+                    return;
+                }
+                const step = rsHmnyFollowSeq[rsHmnyFollowIdx];
+                if (!step.rest) rsTriggerHarmonyKey(step.key, true, step.beats, step.cue || '');
+                rsHmnyFollowIdx++;
+                rsUpdateHarmonyGuideHighlight();
+                rsHmnyPreviewTimer = setTimeout(scheduleNext, Math.max(120, Math.round(beatMs * (step
+                    .beats || 1))));
+            };
+
+            scheduleNext();
+        };
+
+        document.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+            const activeTag = document.activeElement?.tagName;
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || document
+                .activeElement?.isContentEditable) return;
+
+            const hPanel = document.getElementById('rs-panel-harmony');
+            if (!hPanel || hPanel.classList.contains('hidden')) return;
+
+            const k = e.key.toUpperCase();
+            if (rsHmnyKeyMap[k]) {
+                e.preventDefault();
+                rsTriggerHarmonyKey(k);
+            }
+        });
+
+        function rsInitHarmony() {
+            rsRenderHarmonyGrid();
+            rsSetHarmonyInstrument('lyre');
+        }
+
         // ============================================================
-        // TAB 3: STARLIGHT MEMORY MATCH (UNCHANGED)
+        // TAB 3: CAFÉ MEMORY MATCH (36-ICON CULINARY POOL + PACKS)
         // ============================================================
-        const rsMemIcons = ['🌸', '🌙', '☕', '🎧', '💧', '✨'];
+        const rsMemPacks = {
+            meals: [{
+                    icon: '🍜',
+                    name: 'Ramen'
+                },
+                {
+                    icon: '🍛',
+                    name: 'Curry Rice'
+                },
+                {
+                    icon: '🍣',
+                    name: 'Sushi'
+                },
+                {
+                    icon: '🍕',
+                    name: 'Pizza'
+                },
+                {
+                    icon: '🍔',
+                    name: 'Burger'
+                },
+                {
+                    icon: '🌮',
+                    name: 'Taco'
+                },
+                {
+                    icon: '🥟',
+                    name: 'Dumpling'
+                },
+                {
+                    icon: '🍤',
+                    name: 'Tempura'
+                },
+                {
+                    icon: '🍝',
+                    name: 'Pasta'
+                },
+                {
+                    icon: '🍗',
+                    name: 'Fried Chicken'
+                },
+                {
+                    icon: '🥪',
+                    name: 'Sandwich'
+                },
+                {
+                    icon: '🍲',
+                    name: 'Hotpot'
+                }
+            ],
+            drinks: [{
+                    icon: '☕',
+                    name: 'Espresso'
+                },
+                {
+                    icon: '🧋',
+                    name: 'Boba Tea'
+                },
+                {
+                    icon: '🍵',
+                    name: 'Matcha'
+                },
+                {
+                    icon: '🍹',
+                    name: 'Mocktail'
+                },
+                {
+                    icon: '🧃',
+                    name: 'Juice Box'
+                },
+                {
+                    icon: '🥛',
+                    name: 'Oat Milk'
+                },
+                {
+                    icon: '🍋',
+                    name: 'Iced Lemon'
+                },
+                {
+                    icon: '🥥',
+                    name: 'Coconut'
+                },
+                {
+                    icon: '🥤',
+                    name: 'Iced Soda'
+                },
+                {
+                    icon: '🫖',
+                    name: 'Jasmine Tea'
+                },
+                {
+                    icon: '🍓',
+                    name: 'Berry Shake'
+                },
+                {
+                    icon: '🍫',
+                    name: 'Hot Cocoa'
+                }
+            ],
+            desserts: [{
+                    icon: '🍰',
+                    name: 'Shortcake'
+                },
+                {
+                    icon: '🧁',
+                    name: 'Cupcake'
+                },
+                {
+                    icon: '🍩',
+                    name: 'Donut'
+                },
+                {
+                    icon: '🍪',
+                    name: 'Choco Cookie'
+                },
+                {
+                    icon: '🍨',
+                    name: 'Gelato'
+                },
+                {
+                    icon: '🍮',
+                    name: 'Caramel Flan'
+                },
+                {
+                    icon: '🥐',
+                    name: 'Croissant'
+                },
+                {
+                    icon: '🧇',
+                    name: 'Waffle'
+                },
+                {
+                    icon: '🥞',
+                    name: 'Pancakes'
+                },
+                {
+                    icon: '🥧',
+                    name: 'Apple Pie'
+                },
+                {
+                    icon: '🍡',
+                    name: 'Dango'
+                },
+                {
+                    icon: '🍦',
+                    name: 'Soft Serve'
+                }
+            ]
+        };
+
+        let rsMemCurrentPack = 'all';
         let rsMemCards = [];
         let rsMemOpen = [];
         let rsMemMatched = 0;
         let rsMemMoves = 0;
         let rsMemLocked = false;
 
+        function rsShuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        window.rsSetMemoryPack = function(pack) {
+            rsMemCurrentPack = pack;
+            document.querySelectorAll('.rs-mem-pack').forEach((btn) => {
+                const key = btn.getAttribute('data-mem-pack');
+                const active = key === pack;
+                btn.className = active ?
+                    `rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold border shadow-sm transition rs-mem-pack-active-${key}` :
+                    'rs-mem-pack px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:border-indigo-300 hover:text-indigo-700 transition';
+            });
+            rsStartMemory();
+        };
+
         window.rsStartMemory = function() {
-            rsMemCards = [...rsMemIcons, ...rsMemIcons].sort(() => Math.random() - 0.5);
+            const pool = rsMemCurrentPack === 'all' ? [...rsMemPacks.meals, ...rsMemPacks.drinks, ...rsMemPacks
+                    .desserts
+                ] :
+                (rsMemPacks[rsMemCurrentPack] || rsMemPacks.meals);
+
+            // Pick 6 random items from the chosen pool so every game feels fresh
+            const chosenSix = rsShuffleArray(pool).slice(0, 6);
+            rsMemCards = rsShuffleArray([...chosenSix, ...chosenSix]);
             rsMemOpen = [];
             rsMemMatched = 0;
             rsMemMoves = 0;
@@ -1387,22 +2629,25 @@
 
             const stats = document.getElementById('rs-mem-stats');
             const status = document.getElementById('rs-mem-status');
+            const lastMatch = document.getElementById('rs-mem-last-match');
             if (stats) stats.textContent = 'Pairs: 0 / 6 • Moves: 0';
             if (status) status.classList.add('hidden');
+            if (lastMatch) lastMatch.classList.add('hidden');
 
             const grid = document.getElementById('rs-mem-grid');
             if (!grid) return;
 
-            grid.innerHTML = rsMemCards.map((icon, idx) => `
+            grid.innerHTML = rsMemCards.map((item, idx) => `
                 <button type="button" id="rs-mem-${idx}" onclick="rsFlipCard(${idx})"
                     class="rs-card-perspective h-24 sm:h-28 w-full focus:outline-none group">
                     <div class="rs-card-inner">
                         <div class="rs-card-face rs-holo-card rounded-2xl border-2 border-fuchsia-300/50 flex flex-col items-center justify-center text-white shadow-md group-hover:-translate-y-0.5 transition">
                             <span class="text-xl drop-shadow">✦</span>
-                            <span class="text-[9px] font-extrabold tracking-widest uppercase text-fuchsia-200/90 mt-1">Aura</span>
+                            <span class="text-[9px] font-extrabold tracking-widest uppercase text-fuchsia-200/90 mt-1">Café</span>
                         </div>
-                        <div id="rs-mem-face-${idx}" class="rs-card-face rs-card-back rounded-2xl bg-gradient-to-br from-white to-indigo-50 border-2 border-indigo-200 flex items-center justify-center text-3xl sm:text-4xl shadow-md">
-                            ${icon}
+                        <div id="rs-mem-face-${idx}" class="rs-card-face rs-card-back rounded-2xl bg-gradient-to-br from-white to-indigo-50 border-2 border-indigo-200 flex flex-col items-center justify-center shadow-md px-1">
+                            <span class="text-3xl sm:text-4xl leading-none">${item.icon}</span>
+                            <span class="text-[10px] font-extrabold text-slate-600 mt-1.5 leading-tight truncate max-w-full">${rsEscapeHtml(item.name)}</span>
                         </div>
                     </div>
                 </button>
@@ -1421,24 +2666,34 @@
             if (rsMemOpen.length === 2) {
                 rsMemMoves++;
                 const [first, second] = rsMemOpen;
-                if (rsMemCards[first] === rsMemCards[second]) {
+                if (rsMemCards[first].icon === rsMemCards[second].icon) {
                     rsMemMatched++;
+                    const matchedItem = rsMemCards[first];
+
                     [first, second].forEach((mIdx) => {
                         const face = document.getElementById('rs-mem-face-' + mIdx);
                         if (face) {
                             face.className =
-                                'rs-card-face rs-card-back rounded-2xl bg-gradient-to-br from-emerald-50 via-white to-cyan-50 border-2 border-emerald-400 flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-emerald-400/20';
+                                'rs-card-face rs-card-back rounded-2xl bg-gradient-to-br from-emerald-50 via-white to-cyan-50 border-2 border-emerald-400 flex flex-col items-center justify-center shadow-lg shadow-emerald-400/20 px-1';
                         }
                     });
+
+                    const lastMatch = document.getElementById('rs-mem-last-match');
+                    if (lastMatch) {
+                        lastMatch.textContent = `✨ Matched: ${matchedItem.icon} ${matchedItem.name}!`;
+                        lastMatch.classList.remove('hidden');
+                    }
+
                     rsMemOpen = [];
                     rsPlaySoftNote(659.25, 0.22, 0.065);
+
                     if (rsMemMatched === 6) {
                         rsAddBreak();
                         setTimeout(rsPlayVictoryChord, 120);
                         const status = document.getElementById('rs-mem-status');
                         if (status) {
                             status.textContent =
-                                `🌸 All 6 starlight pairs matched in ${rsMemMoves} moves! Mind refreshed.`;
+                                `🍰 Order complete! All 6 café pairs matched in ${rsMemMoves} moves — hit Fresh Deal for a new menu!`;
                             status.classList.remove('hidden');
                         }
                     }
@@ -1460,25 +2715,34 @@
         };
 
         // ============================================================
-        // TAB 4: LO-FI CALM MIXER (WITH BROWN / PINK / GREEN NOISE)
+        // TAB 4: LO-FI CALM MIXER (GREEN DEFAULT + GUIDE + AURA SUGGESTS)
         // ============================================================
-        let rsSelectedNoiseColor = 'brown';
+        let rsSelectedNoiseColor = 'green';
 
         const rsNoiseProfiles = {
+            green: {
+                icon: '🌿',
+                badge: 'Office Pick',
+                badgeCls: 'px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200',
+                desc: '500Hz nature breeze — blocks office chatter',
+                iconBg: 'from-emerald-400 to-teal-500 shadow-emerald-400/25',
+                border: 'border-emerald-400 bg-gradient-to-br from-emerald-50/90 to-white shadow-md shadow-emerald-400/15'
+            },
             brown: {
-                desc: 'Deep cozy brown rumble for focus',
+                icon: '🎧',
+                badge: 'Solo Focus',
+                badgeCls: 'px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200',
+                desc: 'Deep cozy rumble for solo coding & reading',
                 iconBg: 'from-amber-400 to-rose-500 shadow-amber-400/25',
                 border: 'border-amber-400 bg-gradient-to-br from-amber-50/90 to-white shadow-md shadow-amber-400/15'
             },
             pink: {
-                desc: 'Balanced soft waterfall pink noise',
+                icon: '💗',
+                badge: 'Recovery',
+                badgeCls: 'px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-pink-50 text-pink-700 border border-pink-200',
+                desc: 'Balanced soft waterfall for break & unwind',
                 iconBg: 'from-pink-400 to-fuchsia-500 shadow-pink-400/25',
                 border: 'border-pink-400 bg-gradient-to-br from-pink-50/90 to-white shadow-md shadow-pink-400/15'
-            },
-            green: {
-                desc: '500Hz nature breeze — blocks office chatter',
-                iconBg: 'from-emerald-400 to-teal-500 shadow-emerald-400/25',
-                border: 'border-emerald-400 bg-gradient-to-br from-emerald-50/90 to-white shadow-md shadow-emerald-400/15'
             }
         };
 
@@ -1508,7 +2772,7 @@
         const rsActiveCardBorders = {
             rain: 'border-sky-400 bg-gradient-to-br from-sky-50/90 to-white shadow-md shadow-sky-400/15',
             ocean: 'border-indigo-400 bg-gradient-to-br from-indigo-50/90 to-white shadow-md shadow-indigo-400/15',
-            brown: rsNoiseProfiles.brown.border,
+            brown: rsNoiseProfiles.green.border,
             chime: 'border-fuchsia-400 bg-gradient-to-br from-fuchsia-50/90 to-white shadow-md shadow-fuchsia-400/15'
         };
 
@@ -1561,23 +2825,83 @@
             return buf;
         }
 
+        function rsSyncNoiseGuideCards(color) {
+            ['green', 'brown', 'pink'].forEach((c) => {
+                const el = document.getElementById('rs-guide-' + c);
+                if (!el) return;
+                el.className = c === color ?
+                    `rs-noise-guide-card rs-noise-guide-active-${c}` :
+                    'rs-noise-guide-card bg-white border border-slate-200';
+            });
+        }
+
         window.rsChangeNoiseColor = function(color) {
-            rsSelectedNoiseColor = color;
-            const profile = rsNoiseProfiles[color] || rsNoiseProfiles.brown;
+            rsSelectedNoiseColor = rsNoiseProfiles[color] ? color : 'green';
+            const profile = rsNoiseProfiles[rsSelectedNoiseColor];
             rsActiveCardBorders.brown = profile.border;
 
             const descEl = document.getElementById('rs-noise-desc');
             const iconEl = document.getElementById('rs-noise-icon');
+            const badgeEl = document.getElementById('rs-noise-badge');
+            const selectEl = document.getElementById('rs-noise-color');
+
+            if (selectEl && selectEl.value !== rsSelectedNoiseColor) selectEl.value = rsSelectedNoiseColor;
             if (descEl) descEl.textContent = profile.desc;
+            if (badgeEl) {
+                badgeEl.textContent = profile.badge;
+                badgeEl.className = profile.badgeCls;
+            }
             if (iconEl) {
+                iconEl.textContent = profile.icon;
                 iconEl.className =
                     `w-11 h-11 rounded-2xl bg-gradient-to-br ${profile.iconBg} text-white flex items-center justify-center text-xl shadow-md shrink-0`;
             }
 
-            // Seamlessly swap live audio if currently playing
+            rsSyncNoiseGuideCards(rsSelectedNoiseColor);
+
             if (rsAmbient.brown.active) {
                 rsToggleAmbient('brown');
                 rsToggleAmbient('brown');
+            }
+        };
+
+        // Clicking one of the 3 Noise Guide cards selects that color and starts it if paused
+        window.rsPickNoiseColor = function(color, autoPlay = false) {
+            rsChangeNoiseColor(color);
+            if (autoPlay && !rsAmbient.brown.active) {
+                rsToggleAmbient('brown');
+            }
+        };
+
+        // Optional 1-Click "Aura Suggests" Mix (never auto-runs; user chooses when to click)
+        window.rsApplySuggestedMix = function(presetKey) {
+            rsMuteAllSounds();
+
+            const setSlider = (key, val) => {
+                const input = document.getElementById('rs-vol-' + key);
+                if (input) input.value = val;
+                rsSetAmbientVol(key, val);
+            };
+
+            if (presetKey === 'calm_office') {
+                rsChangeNoiseColor('green');
+                setSlider('brown', 42);
+                setSlider('rain', 35);
+                rsToggleAmbient('brown');
+                rsToggleAmbient('rain');
+            } else if (presetKey === 'recovery') {
+                rsChangeNoiseColor('pink');
+                setSlider('brown', 38);
+                setSlider('ocean', 46);
+                rsToggleAmbient('brown');
+                rsToggleAmbient('ocean');
+            } else {
+                // Default: Office Focus (Green Noise + subtle Rain)
+                rsChangeNoiseColor('green');
+                setSlider('brown', 45);
+                setSlider('rain', 28);
+                rsToggleAmbient('brown');
+                rsToggleAmbient('rain');
             }
         };
 
@@ -1723,7 +3047,6 @@
                     };
                 } else if (key === 'brown') {
                     if (rsSelectedNoiseColor === 'pink') {
-                        // Pink Noise (-3dB/octave balanced waterfall)
                         src.buffer = rsCreatePinkBuffer(ctx, 4);
                         const lp = ctx.createBiquadFilter();
                         lp.type = 'lowpass';
@@ -1732,7 +3055,6 @@
                         lp.connect(masterGain);
                         masterGain.connect(ctx.destination);
                     } else if (rsSelectedNoiseColor === 'green') {
-                        // Green Noise (Bandpass centered around 500 Hz, Q = 1.0)
                         src.buffer = rsCreateWhiteBuffer(ctx, 4);
                         const bp = ctx.createBiquadFilter();
                         bp.type = 'bandpass';
@@ -1742,7 +3064,6 @@
                         bp.connect(masterGain);
                         masterGain.connect(ctx.destination);
                     } else {
-                        // Brown Noise (Deep cozy low-pass rumble)
                         src.buffer = rsCreateBrownBuffer(ctx, 4);
                         const lp = ctx.createBiquadFilter();
                         lp.type = 'lowpass';
@@ -1799,10 +3120,10 @@
         let rsHanabiFrame = 0;
 
         const rsHanabiPalettes = [
-            ['#f472b6', '#fbcfe8', '#c084fc', '#ffffff'], // Sakura Neon
-            ['#38bdf8', '#67e8f9', '#818cf8', '#ffffff'], // Cyber Cyan
-            ['#fde047', '#fb923c', '#f472b6', '#ffffff'], // Festival Gold
-            ['#34d399', '#67e8f9', '#a78bfa', '#ffffff']  // Aurora Mint
+            ['#f472b6', '#fbcfe8', '#c084fc', '#ffffff'],
+            ['#38bdf8', '#67e8f9', '#818cf8', '#ffffff'],
+            ['#fde047', '#fb923c', '#f472b6', '#ffffff'],
+            ['#34d399', '#67e8f9', '#a78bfa', '#ffffff']
         ];
 
         function rsGetHanabiMode() {
@@ -1822,24 +3143,16 @@
             wrap.style.background = skies[rsGetHanabiMode()] || skies.mix;
         }
 
-        // Ground height adapts subtly to each theme so pixel employees stay planted cleanly
         function rsGetHillY(x) {
             const mode = rsGetHanabiMode();
             const t = x / Math.max(1, rsHanabiW);
-            if (mode === 'star') {
-                return rsHanabiH - 22 - Math.sin(t * Math.PI) * 4;
-            }
-            if (mode === 'hanabi') {
-                return rsHanabiH - 26;
-            }
-            if (mode === 'sakura') {
-                return rsHanabiH - 26 - Math.sin(t * Math.PI) * 10;
-            }
+            if (mode === 'star') return rsHanabiH - 22 - Math.sin(t * Math.PI) * 4;
+            if (mode === 'hanabi') return rsHanabiH - 26;
+            if (mode === 'sakura') return rsHanabiH - 26 - Math.sin(t * Math.PI) * 10;
             return rsHanabiH - 28 - Math.sin(t * Math.PI * 1.5 + 0.35) * 12 - Math.cos(t * Math.PI * 3.0) * 4;
         }
 
         function rsInitHanabiCrowd() {
-            // Pixel grass tufts scattered along the ridge
             rsHanabiGrass = [];
             for (let gx = 4; gx < rsHanabiW - 4; gx += 7) {
                 rsHanabiGrass.push({
@@ -1850,7 +3163,6 @@
                 });
             }
 
-            // 6 pixel-art employees (men & women) watching from the foreground
             const specs = [{
                     ratio: 0.14,
                     style: 'woman_pony',
@@ -1930,7 +3242,6 @@
                 const now = ctx.currentTime;
 
                 if (soundType === 'star') {
-                    // Starbursts: Crisp anime crystal sparkle zip
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
                     osc.type = 'triangle';
@@ -1944,7 +3255,6 @@
                     osc.start(now);
                     osc.stop(now + 0.24);
                 } else if (soundType === 'sakura') {
-                    // Sakura Rings: Soft airy spring-breeze flute sweep
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
                     osc.type = 'sine';
@@ -1958,7 +3268,6 @@
                     osc.start(now);
                     osc.stop(now + 0.31);
                 } else if (soundType === 'mix') {
-                    // Rainbow Mix: Playful dual-tone fifth-interval prism swoop
                     [1, 1.5].forEach((mult) => {
                         const osc = ctx.createOscillator();
                         const gain = ctx.createGain();
@@ -1975,7 +3284,6 @@
                         osc.stop(now + 0.27);
                     });
                 } else {
-                    // Classic Hanabi: Traditional whistling rocket + hiss tail
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
                     osc.type = 'sine';
@@ -2015,7 +3323,6 @@
                 const now = ctx.currentTime;
 
                 if (soundType === 'star') {
-                    // 1. Airy comet shimmer puff
                     const src = ctx.createBufferSource();
                     src.buffer = rsCreateWhiteBuffer(ctx, 0.3);
                     const bp = ctx.createBiquadFilter();
@@ -2031,7 +3338,6 @@
                     src.start(now);
                     src.stop(now + 0.29);
 
-                    // 2. High crystalline anime starlight twinkle cascade
                     const starNotes = [1046.50, 1318.51, 1567.98, 1975.53, 2093.00];
                     starNotes.forEach((freq, idx) => {
                         const t = now + idx * 0.042;
@@ -2048,7 +3354,6 @@
                         osc.stop(t + 0.40);
                     });
                 } else if (soundType === 'sakura') {
-                    // 1. Soft velvety petal bloom whoosh
                     const src = ctx.createBufferSource();
                     src.buffer = rsCreatePinkBuffer(ctx, 0.5);
                     const lp = ctx.createBiquadFilter();
@@ -2064,8 +3369,7 @@
                     src.start(now);
                     src.stop(now + 0.48);
 
-                    // 2. Serene Japanese Hirajoshi wind-chime chord bloom
-                    const sakuraChord = [523.25, 622.25, 783.99, 1046.50]; // C5, Eb5, G5, C6
+                    const sakuraChord = [523.25, 622.25, 783.99, 1046.50];
                     sakuraChord.forEach((freq, idx) => {
                         const t = now + idx * 0.055;
                         const osc = ctx.createOscillator();
@@ -2081,7 +3385,6 @@
                         osc.stop(t + 0.75);
                     });
                 } else if (soundType === 'mix') {
-                    // 1. Crisp festive pop
                     const thump = ctx.createOscillator();
                     const tg = ctx.createGain();
                     thump.type = 'sine';
@@ -2109,7 +3412,6 @@
                     fizz.start(now);
                     fizz.stop(now + 0.25);
 
-                    // 2. Vibrant ascending rainbow pentatonic prism glissando
                     const rainbowNotes = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
                     rainbowNotes.forEach((freq, idx) => {
                         const t = now + idx * 0.036;
@@ -2126,7 +3428,6 @@
                         osc.stop(t + 0.32);
                     });
                 } else {
-                    // Classic Hanabi: Deep festival taiko bass thump + warm boom + crackle tail
                     const bass = ctx.createOscillator();
                     const bg = ctx.createGain();
                     bass.type = 'sine';
@@ -2154,7 +3455,6 @@
                     boom.start(now);
                     boom.stop(now + 0.39);
 
-                    // Sizzling crackle embers popping after the main boom
                     const crackleBuf = rsCreateWhiteBuffer(ctx, 0.05);
                     for (let c = 0; c < 5; c++) {
                         const ct = now + 0.09 + c * 0.048 + Math.random() * 0.03;
@@ -2181,7 +3481,6 @@
             rsHanabiEmployees.forEach((emp) => {
                 const ex = emp.ratio * rsHanabiW;
                 emp.lookDir = burstX < ex - 25 ? -1 : (burstX > ex + 25 ? 1 : 0);
-                // Slight staggered delay so everyone reacts naturally instead of identically
                 emp.cheerDelay = Math.floor(Math.random() * 10);
                 emp.cheer = 62 + Math.floor(Math.random() * 34);
                 emp.glowColor = burstColor;
@@ -2226,7 +3525,6 @@
                 soundStyle: chosenMode
             });
 
-            // Crowd subtly turns toward the rising rocket
             rsHanabiEmployees.forEach((emp) => {
                 const ex = emp.ratio * rsHanabiW;
                 emp.lookDir = targetX < ex - 20 ? -1 : (targetX > ex + 20 ? 1 : 0);
@@ -2271,33 +3569,22 @@
             }
         }
 
-        // Draw crisp pixel-art employee (men & women) with body bob, sway & hands-in-air cheering
         function rsDrawPixelEmployee(ctx, emp, frame) {
-            const p = 2; // 2x2 pixel block size for crisp retro anime look
+            const p = 2;
             const baseX = Math.round(emp.ratio * rsHanabiW);
             const groundY = Math.round(rsGetHillY(baseX)) + 2;
 
-            // Update cheer & firework rim-light timers
-            if (emp.cheerDelay > 0) {
-                emp.cheerDelay--;
-            } else if (emp.cheer > 0) {
-                emp.cheer--;
-            }
-            if (emp.glowAlpha > 0) {
-                emp.glowAlpha = Math.max(0, emp.glowAlpha - 0.014);
-            }
+            if (emp.cheerDelay > 0) emp.cheerDelay--;
+            else if (emp.cheer > 0) emp.cheer--;
+            if (emp.glowAlpha > 0) emp.glowAlpha = Math.max(0, emp.glowAlpha - 0.014);
 
             const isCheering = emp.cheer > 0 && emp.cheerDelay === 0;
             const watchingRocket = rsHanabiRockets.length > 0;
 
-            // Organic body movement: gentle idle breathing/sway, excited hops when cheering
             const swayX = Math.round(Math.sin(frame * emp.swaySpeed + emp.phase) * (isCheering ? 1.2 : 0.6));
             const idleBob = Math.sin(frame * emp.swaySpeed * 2 + emp.phase) > 0.65 ? 1 : 0;
-            const hopY = isCheering ?
-                Math.round(Math.abs(Math.sin(frame * 0.26 + emp.phase)) * 5) :
-                idleBob;
+            const hopY = isCheering ? Math.round(Math.abs(Math.sin(frame * 0.26 + emp.phase)) * 5) : idleBob;
 
-            // Anchor top-left of the 9x13 pixel sprite (feet planted at groundY - hopY)
             const ox = Math.round(baseX - 4 * p + swayX);
             const oy = Math.round(groundY - 13 * p - hopY);
 
@@ -2307,9 +3594,8 @@
             };
 
             const body = '#060816';
-            const rim = 'rgba(196, 181, 253, 0.35)'; // soft moonlight edge
+            const rim = 'rgba(196, 181, 253, 0.35)';
 
-            // ---- 1. HEAD & HAIR SILHOUETTES ----
             const headShift = emp.lookDir;
             px(3 + headShift, 2, 3, 3, body);
             px(3 + headShift, 2, 3, 1, rim);
@@ -2337,7 +3623,6 @@
                 px(3 + headShift, 1, 3, 1, rim);
             }
 
-            // ---- 2. TORSO & OFFICE OUTFIT ----
             const isWoman = emp.style.startsWith('woman');
             px(3, 5, 3, 4, body);
 
@@ -2355,21 +3640,15 @@
                 px(5, 9, 1, 4 - rightStep, body);
             }
 
-            // ---- 3. ARMS & HANDS-IN-THE-AIR CHEERING ----
             if (isCheering) {
                 const wave = Math.sin(frame * 0.4 + emp.phase) > 0 ? 1 : 0;
-
-                // Left arm up
                 px(2, 5, 1, 1, body);
                 px(1, 3 + wave, 1, 2, body);
                 px(wave ? 0 : 1, 1 + wave, 1, 2, body);
-
-                // Right arm up
                 px(6, 5, 1, 1, body);
                 px(7, 3 + (1 - wave), 1, 2, body);
                 px(wave ? 7 : 8, 1 + (1 - wave), 1, 2, body);
 
-                // Tiny glowing anime festival spark / glowstick tip in raised hand
                 ctx.fillStyle = emp.glowColor;
                 ctx.globalAlpha = 0.85;
                 ctx.fillRect(ox + (wave ? 0 : 1) * p, oy + (wave) * p, p, p);
@@ -2385,7 +3664,6 @@
                 px(6, 6 + (1 - armSway), 1, 3, body);
             }
 
-            // ---- 4. FIREWORK NEON RIM-LIGHT REFLECTION ----
             if (emp.glowAlpha > 0.05) {
                 ctx.globalAlpha = emp.glowAlpha * 0.65;
                 ctx.fillStyle = emp.glowColor;
@@ -2400,8 +3678,6 @@
         function rsDrawWindmill(ctx, x, groundY, h, speed) {
             const topY = groundY - h;
             ctx.fillStyle = '#0b0f26';
-
-            // Tapered tower silhouette
             ctx.beginPath();
             ctx.moveTo(x - h * 0.16, groundY + 4);
             ctx.lineTo(x - h * 0.07, topY);
@@ -2410,11 +3686,9 @@
             ctx.closePath();
             ctx.fill();
 
-            // Tiny warm cabin window dot
             ctx.fillStyle = 'rgba(253, 224, 71, 0.55)';
             ctx.fillRect(Math.round(x - 1), Math.round(groundY - h * 0.35), 2, 3);
 
-            // Slowly rotating 4-blade sails
             ctx.save();
             ctx.translate(x, topY + 2);
             ctx.rotate(rsHanabiFrame * speed);
@@ -2440,8 +3714,6 @@
         function rsDrawFestivalScene(ctx) {
             const groundY = rsHanabiH - 26;
             const sil = '#0c0e24';
-
-            // 1. Minimalist Torii Gate silhouette (left-center)
             const tx = rsHanabiW * 0.20;
             ctx.fillStyle = sil;
             ctx.fillRect(tx - 15, groundY - 38, 4, 40);
@@ -2455,7 +3727,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // 2. Two simple Matsuri Yatai (festival stalls) on right
             [0.79, 0.91].forEach((ratio) => {
                 const sx = rsHanabiW * ratio;
                 ctx.fillStyle = sil;
@@ -2473,7 +3744,6 @@
                 ctx.fillRect(sx - 13, groundY - 18, 26, 9);
             });
 
-            // 3. Delicate swaying festival paper lanterns (left & right corners)
             const lanternStrings = [{
                     x1: 6,
                     x2: tx - 22,
@@ -2511,11 +3781,9 @@
             const horizonY = rsHanabiH - 46;
             const shoreBase = rsHanabiH - 22;
 
-            // 1. Calm dark ocean strip
             ctx.fillStyle = 'rgba(7, 20, 46, 0.90)';
             ctx.fillRect(0, horizonY, rsHanabiW, shoreBase - horizonY + 4);
 
-            // Subtle moonlight & firework shimmer ripples on the water
             const sparkTint = rsHanabiSparks.length > 0 ? rsHanabiSparks[0].color : '#7dd3fc';
             for (let i = 0; i < 14; i++) {
                 const rx = ((i * 79 + rsHanabiFrame * 0.25) % (rsHanabiW + 40)) - 20;
@@ -2527,7 +3795,6 @@
             }
             ctx.globalAlpha = 1;
 
-            // 2. Two clean swaying palm tree silhouettes framing left & right edges
             const drawPalm = (px, dir, h) => {
                 const baseY = rsGetHillY(px) + 2;
                 const sway = Math.sin(rsHanabiFrame * 0.03 + px) * 2.2;
@@ -2550,8 +3817,8 @@
                     const ey = topY + Math.sin(a) * len + 7;
                     ctx.beginPath();
                     ctx.moveTo(topX, topY);
-                    ctx.quadraticCurveTo(topX + Math.cos(a) * (len * 0.55), topY + Math.sin(a) * (len * 0.45) - 4,
-                        ex, ey);
+                    ctx.quadraticCurveTo(topX + Math.cos(a) * (len * 0.55), topY + Math.sin(a) * (len *
+                        0.45) - 4, ex, ey);
                     ctx.stroke();
                 });
             };
@@ -2565,7 +3832,6 @@
             const castleGroundY = rsGetHillY(centerX) + 2;
             const sil = '#0c0820';
 
-            // 1. Minimalist 3-tier Japanese Castle silhouette in the center distance
             ctx.fillStyle = sil;
             ctx.beginPath();
             ctx.moveTo(centerX - 24, castleGroundY + 2);
@@ -2607,13 +3873,11 @@
             });
             ctx.fillRect(centerX - 1, castleGroundY - 47, 2, 5);
 
-            // Tiny warm lantern windows on castle
             ctx.fillStyle = 'rgba(253, 230, 138, 0.45)';
             ctx.fillRect(centerX - 3, castleGroundY - 29, 2, 2);
             ctx.fillRect(centerX + 2, castleGroundY - 29, 2, 2);
             ctx.fillRect(centerX - 1, castleGroundY - 38, 2, 2);
 
-            // 2. Two framing Sakura Tree silhouettes (far left & far right)
             const drawSakuraTree = (tx, dir) => {
                 const baseY = rsGetHillY(tx) + 2;
                 ctx.strokeStyle = sil;
@@ -2660,7 +3924,6 @@
             drawSakuraTree(rsHanabiW * 0.05, 1);
             drawSakuraTree(rsHanabiW * 0.95, -1);
 
-            // 3. Subtle slow-drifting sakura petals
             for (let i = 0; i < 10; i++) {
                 const px = ((i * 97 + rsHanabiFrame * (0.45 + (i % 3) * 0.15)) % (rsHanabiW + 20)) - 10;
                 const py = rsHanabiH * 0.35 + ((i * 53 + rsHanabiFrame * 0.35) % (rsHanabiH * 0.6));
@@ -2675,7 +3938,6 @@
         function rsDrawSkyline(ctx) {
             const mode = rsGetHanabiMode();
 
-            // 1. Background theme silhouette (behind ground & employees)
             if (mode === 'mix') {
                 rsDrawWindmill(ctx, rsHanabiW * 0.21, rsGetHillY(rsHanabiW * 0.21), 46, 0.014);
                 rsDrawWindmill(ctx, rsHanabiW * 0.80, rsGetHillY(rsHanabiW * 0.80), 36, 0.018);
@@ -2687,7 +3949,6 @@
                 rsDrawSakuraScene(ctx);
             }
 
-            // 2. Foreground ground / shore silhouette
             ctx.fillStyle = '#060816';
             ctx.beginPath();
             ctx.moveTo(0, rsHanabiH);
@@ -2698,7 +3959,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // 3. Swaying pixel grass blades (on grass plains & sakura park hill)
             if (mode === 'mix' || mode === 'sakura') {
                 for (let i = 0; i < rsHanabiGrass.length; i++) {
                     const g = rsHanabiGrass[i];
@@ -2710,7 +3970,6 @@
                 }
             }
 
-            // 4. Pixel employees watching & cheering in the foreground
             for (let i = 0; i < rsHanabiEmployees.length; i++) {
                 rsDrawPixelEmployee(ctx, rsHanabiEmployees[i], rsHanabiFrame);
             }
@@ -2732,13 +3991,11 @@
             const ctx = canvas.getContext('2d');
             rsHanabiFrame++;
 
-            // Transparent trail fade so each theme's twilight sky gradient shines through
             ctx.globalCompositeOperation = 'destination-out';
             ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
             ctx.fillRect(0, 0, rsHanabiW, rsHanabiH);
             ctx.globalCompositeOperation = 'source-over';
 
-            // Twinkling stars
             for (let i = 0; i < rsHanabiStars.length; i++) {
                 const st = rsHanabiStars[i];
                 ctx.globalAlpha = 0.25 + 0.65 * Math.abs(Math.sin(rsHanabiFrame * st.speed + st.phase));
@@ -2749,7 +4006,6 @@
             }
             ctx.globalAlpha = 1;
 
-            // Update & draw ascending rockets
             for (let i = rsHanabiRockets.length - 1; i >= 0; i--) {
                 const r = rsHanabiRockets[i];
                 r.x += r.vx;
@@ -2769,7 +4025,6 @@
                 }
             }
 
-            // Update & draw exploding sparks
             for (let i = rsHanabiSparks.length - 1; i >= 0; i--) {
                 const p = rsHanabiSparks[i];
                 p.vx *= 0.975;
@@ -2846,7 +4101,8 @@
                 return;
             }
             rsStartHanabiLoop();
-            rsLaunchRocketAt(rsHanabiW * (0.2 + Math.random() * 0.6), rsHanabiH * (0.18 + Math.random() * 0.32));
+            rsLaunchRocketAt(rsHanabiW * (0.2 + Math.random() * 0.6), rsHanabiH * (0.18 + Math.random() *
+            0.32));
             rsHanabiAutoTimer = setInterval(() => {
                 rsLaunchRocketAt(
                     rsHanabiW * (0.15 + Math.random() * 0.7),
@@ -2879,7 +4135,6 @@
             rsAddBreak();
         };
 
-        // Bind pointer click/tap & theme dropdown on Hanabi canvas
         const hanabiCanvas = document.getElementById('rs-hanabi-canvas');
         if (hanabiCanvas) {
             hanabiCanvas.addEventListener('pointerdown', (e) => {
@@ -2907,7 +4162,8 @@
         // Boot all studio modules
         rsRenderBreakCount();
         rsStartHangman();
-        rsResetBubbles();
+        rsInitHarmony();
         rsStartMemory();
+        rsChangeNoiseColor('green');
     })();
 </script>

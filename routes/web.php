@@ -4,6 +4,8 @@ use App\Http\Controllers\EmployeeDashboardController;
 use App\Http\Controllers\ProfileController;
 use App\Services\BurnoutAiService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +17,7 @@ Route::get('/', function () {
 
 // Role-Based Central Dispatcher
 Route::get('/dashboard', function () {
-    $role = auth()->user()->role ?? 'employee';
+    $role = Auth::user()->role ?? 'employee';
 
     return match ($role) {
         'manager' => redirect()->route('manager.dashboard'),
@@ -26,6 +28,9 @@ Route::get('/dashboard', function () {
 
 // Protected Role Routes
 Route::middleware(['auth'])->group(function () {
+
+    Route::post('/employee/aura/chat', [\App\Http\Controllers\AuraChatController::class, 'chat'])
+        ->name('employee.aura.chat');
 
     // ==========================================
     // EMPLOYEE PORTAL & AI ENGINE ROUTES
@@ -42,13 +47,60 @@ Route::middleware(['auth'])->group(function () {
     // MANAGER PORTAL & SUPERVISORY ROUTES
     // ==========================================
     Route::get('/manager/dashboard', function (BurnoutAiService $aiService) {
-        abort_if(auth()->user()->role !== 'manager', 403, 'Access denied: Manager portal only.');
+        abort_if(Auth::user()->role !== 'manager', 403, 'Access denied: Manager portal only.');
         $teamAi = $aiService->getTeamInsights();
-        return view('manager.dashboard', compact('teamAi'));
+
+        // Monthly Task Distribution (Rolling Last 6 Months)
+        $months = collect();
+        for ($i = 5; $i >= 0; $i--) {
+            $dt = now()->subMonths($i);
+            $months->put($dt->format('Y-m'), [
+                'label'     => $dt->format('M Y'),
+                'completed' => 0,
+                'active'    => 0,
+                'total'     => 0,
+            ]);
+        }
+
+$dateCol = Schema::hasColumn('task_logs', 'log_date') ? 'log_date' : (Schema::hasColumn('task_logs', 'created_at') ? 'created_at' : 'updated_at');
+        $recentTasks = DB::table('task_logs')
+            ->where($dateCol, '>=', now()->subMonths(5)->startOfMonth())
+            ->get(['status', $dateCol]);
+
+        foreach ($recentTasks as $task) {
+            $ts = $task->{$dateCol};
+            if (!$ts) {
+                continue;
+            }
+            $ym = Carbon::parse($ts)->format('Y-m');
+            if ($months->has($ym)) {
+                $bucket = $months->get($ym);
+                if ($task->status === 'completed') {
+                    $bucket['completed']++;
+                } else {
+                    $bucket['active']++;
+                }
+                $bucket['total']++;
+                $months->put($ym, $bucket);
+            }
+        }
+
+        $peak = $months->sortByDesc('total')->first();
+        $monthlyTasks = [
+            'labels'      => $months->pluck('label')->values()->all(),
+            'completed'   => $months->pluck('completed')->values()->all(),
+            'active'      => $months->pluck('active')->values()->all(),
+            'totals'      => $months->pluck('total')->values()->all(),
+            'peak_month'  => ($peak && $peak['total'] > 0) ? $peak['label'] : 'No data yet',
+            'peak_count'  => $peak['total'] ?? 0,
+            'grand_total' => $months->sum('total'),
+        ];
+
+        return view('manager.dashboard', compact('teamAi', 'monthlyTasks'));
     })->name('manager.dashboard');
 
     Route::post('/manager/tickets/{id}/resolve', function ($id) {
-        abort_if(auth()->user()->role !== 'manager', 403);
+        abort_if(Auth::user()->role !== 'manager', 403);
 
         $pk = Schema::hasColumn('issue_tickets', 'ticket_id') ? 'ticket_id' : 'id';
 
@@ -63,7 +115,7 @@ Route::middleware(['auth'])->group(function () {
     })->name('manager.tickets.resolve');
 
     Route::post('/manager/relieve/{userId}', function ($userId, BurnoutAiService $aiService) {
-        abort_if(auth()->user()->role !== 'manager', 403);
+        abort_if(Auth::user()->role !== 'manager', 403);
 
         $employee = DB::table('users')->where('id', $userId)->first();
 
@@ -94,7 +146,7 @@ Route::middleware(['auth'])->group(function () {
     // HR PORTAL & GOVERNANCE ROUTES
     // ==========================================
     Route::get('/hr/dashboard', function (BurnoutAiService $aiService) {
-        abort_if(auth()->user()->role !== 'hr', 403, 'Access denied: HR portal only.');
+        abort_if(Auth::user()->role !== 'hr', 403, 'Access denied: HR portal only.');
         $aiBriefing = $aiService->getOrganizationBriefing();
         return view('hr.dashboard', compact('aiBriefing'));
     })->name('hr.dashboard');
